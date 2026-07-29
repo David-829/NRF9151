@@ -41,7 +41,6 @@ target_sources(app PRIVATE src/Fonts/font60.c)
 target_sources(app PRIVATE src/Fonts/font70.c)
 target_sources(app PRIVATE src/Fonts/font80.c)
 target_sources(app PRIVATE src/Fonts/fontpic.c)
-target_sources(app PRIVATE src/Fonts/font54.c)
 target_sources(app PRIVATE src/EPD/Ap_29demo.c)
 
 # NORDIC SDK APP END

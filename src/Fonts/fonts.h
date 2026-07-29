@@ -1,7 +1,7 @@
 #ifndef __FONTS_H
 #define __FONTS_H
 
-/*×î´ó×ÖÌåÎ¢ÈíÑÅºÚ24 (32x41) */
+/*ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Î¢ï¿½ï¿½ï¿½Åºï¿½24 (32x41) */
 #define MAX_HEIGHT_FONT         108
 #define MAX_WIDTH_FONT          80
 #define OFFSET_BITMAP           
@@ -24,10 +24,10 @@ typedef struct _tFont
 
 
 //GB2312
-typedef struct                                          // ºº×Ö×ÖÄ£Êý¾Ý½á¹¹
+typedef struct                                          // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ä£ï¿½ï¿½ï¿½Ý½á¹¹
 {
-  unsigned char index[2];                               // ºº×ÖÄÚÂëË÷Òý
-  const char matrix[MAX_HEIGHT_FONT*MAX_WIDTH_FONT/8];  // µãÕóÂëÊý¾Ý
+  unsigned char index[2];                               // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
+  const char matrix[MAX_HEIGHT_FONT*MAX_WIDTH_FONT/8];  // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 }CH_CN;
 
 
@@ -54,9 +54,10 @@ extern cFONT Font60;
 extern cFONT Font40;
 extern cFONT Font30;
 extern cFONT Font70;
-extern cFONT Fontpic;
-extern cFONT Font54;
-//×Ö¿âÎÄ¼þ
+extern cFONT Font_bat;
+extern cFONT Font_signal;
+extern cFONT Font_status;
+//ï¿½Ö¿ï¿½ï¿½Ä¼ï¿½
 extern const CH_CN Font12CN_Table[];
 #ifdef __cplusplus
 }

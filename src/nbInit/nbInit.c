@@ -15,6 +15,8 @@ extern uint8_t firmware_ver_read_in_flash;
 extern uint8_t mcu_pwd[8]; 
 extern uint8_t fota_url[200]; 
 extern char record_log[512];
+extern int8_t SHT31tempMIN,SHT31tempMAX;
+extern uint8_t SHT31humMIN,SHT31humMAX;
 uint8_t sensor_flags=0;
 uint8_t at_downlink_flag=0;
 uint8_t downlink_check_event=0;
@@ -52,6 +54,7 @@ extern struct k_work_delayable gps_work;
 extern struct k_work_delayable ReleaseTimer;
 extern struct k_work_delayable ble_sleep_work;
 extern struct k_work_delayable Reset_work;
+extern struct k_work_delayable alarm_work;
 extern struct k_timer Ondebug_timer;
 uint32_t first_record_timestamp,end_record_timestamp,record_timestamp_value,packet_record_timestamp=0;
 bool retransmission_send=0;
@@ -643,6 +646,7 @@ void rxPayLoadDeal(char* payload)
 	  k_work_cancel_delayable(&data_transmission_work);
 	  k_work_cancel_delayable(&find_timestamp1_on_flash_work);	
 	  k_work_cancel_delayable(&Reset_work);	  
+	  k_work_cancel_delayable(&alarm_work);	  
 	  k_work_schedule(&fota_upgrade_work,K_SECONDS(5));
 	  k_work_schedule(&Reset_work,K_SECONDS(600));
 	}
@@ -745,7 +749,22 @@ void rxPayLoadDeal(char* payload)
 				sys.mqtt_qos = dataCom[1];
 			}	
 			break;
-
+		case 0x08:
+			if(dataCom_len == 5)
+			{
+			 int8_t shtempMin_temp,shtempMAX_temp;
+			 uint8_t shthumMin_temp,shthumMAX_temp;
+			 shtempMin_temp=dataCom[1];	
+			 shtempMAX_temp=dataCom[2];	
+			 shthumMin_temp=dataCom[3];	
+			 shthumMAX_temp=dataCom[4];	
+				
+			  SHT31tempMIN=shtempMin_temp;
+        SHT31tempMAX=shtempMAX_temp;
+				SHT31humMIN=shthumMin_temp;
+		    SHT31humMAX=shthumMAX_temp;	
+			}	
+			break;	
 		case 0x09:
 			if(dataCom_len == 3)
 			{
@@ -795,7 +814,20 @@ void rxPayLoadDeal(char* payload)
 		      sys.retransmission_flag=aa;
 			 }
 			}
-			break;								
+			break;	
+		case 0x16:
+			if(dataCom_len == 2)
+			{
+			 uint8_t temp;
+			 temp=dataCom[1];	
+			 sys.atdc=temp;
+				if(sys.atdc!=0)
+				{
+					k_work_cancel_delayable(&alarm_work);
+					k_work_schedule(&alarm_work, K_SECONDS(sys.atdc*60));
+				}			 
+			}	
+			break;										
 		case 0x0B:
 			if(dataCom_len == 5)
 			{

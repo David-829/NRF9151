@@ -40,6 +40,9 @@
 #define GTIME       "+GTIME"
 #define QGPS        "+QGPS"
 #define QGTDC       "+QGTDC"
+#define SHTEMP     "+SHTEMP"
+#define SHHUM      "+SHHUM"
+#define ATDC       "+ATDC"
 #define IOTMOD    "+IOTMOD"
 #define PDTA       "+PDTA"
 #define PLDTA      "+PLDTA"
@@ -127,6 +130,12 @@ ATEerror_t at_gps_set(const char *param);
 ATEerror_t at_gps_get(const char *param);
 ATEerror_t at_gtdc_set(const char *param);
 ATEerror_t at_gtdc_get(const char *param);
+ATEerror_t at_sht3xtempalarm_set(const char *param);
+ATEerror_t at_sht3xtempalarm_get(const char *param);
+ATEerror_t at_sht3xhumalarm_set(const char *param);
+ATEerror_t at_sht3xhumalarm_get(const char *param);
+ATEerror_t at_atdc_set(const char *param);
+ATEerror_t at_atdc_get(const char *param);
 ATEerror_t at_iotmod_set(const char *param);
 ATEerror_t at_iotmod_get(const char *param);
 ATEerror_t at_PDTA_set(const char *param);
@@ -399,6 +408,38 @@ static const struct ATCommand_s ATCommand[] =
     .set = at_rxdl_set,
     .run = at_return_error,
   },
+	{
+	  .string = AT SHTEMP,
+    .size_string = sizeof(AT SHTEMP) - 1,
+#ifndef NO_HELP
+    .help_string = AT SHTEMP ":Get or Set alarm of shtemp\r\n",
+#endif
+    .get = at_sht3xtempalarm_get,
+    .set = at_sht3xtempalarm_set,
+    .run = at_return_error,
+	},
+
+		{
+	  .string = AT SHHUM,
+    .size_string = sizeof(AT SHHUM) - 1,
+#ifndef NO_HELP
+    .help_string = AT SHHUM ":Get or Set alarm of shthum\r\n",
+#endif
+    .get = at_sht3xhumalarm_get,
+    .set = at_sht3xhumalarm_set,
+    .run = at_return_error,
+	},
+   			/** AT+ATDC **/	
+	{
+    .string = AT ATDC,
+		.size_string = sizeof(ATDC) - 1,
+#ifndef NO_HELP
+    .help_string = AT ATDC "    : Get or Set the alarm interval",
+#endif
+    .get = at_atdc_get,
+    .set = at_atdc_set,
+    .run = at_return_error,
+  }, 
 			/** AT+GETSENSORVALUE **/	
 	{
     .string = AT GETSENSORVALUE,

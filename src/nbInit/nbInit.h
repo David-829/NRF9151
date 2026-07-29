@@ -13,7 +13,7 @@
 #define TCP_PRO   0x04
 
 #define firmware_title      "S31x-FE"
-#define AT_VERSION_STRING 	"v1.0.4"
+#define AT_VERSION_STRING 	"v1.0.6"
 #define product_id 			0x00
 
 typedef enum
@@ -88,7 +88,8 @@ typedef struct
 	uint8_t			lte_prefer;		
 	uint8_t			mqtt_qos;	
 	uint8_t			udpmode;	
-	uint16_t		sfntime;		  
+	uint16_t		sfntime;	
+	uint8_t 		atdc;				  
 }SYSTEM;
 
 typedef struct

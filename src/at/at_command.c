@@ -15,6 +15,8 @@ extern uint8_t fota_url[200];
 uint8_t firmware_ver_read_in_flash=0;
 uint8_t product_id_read_in_flash=0;
 uint8_t write_pword_in_flash_status=0;
+int8_t SHT31tempMIN,SHT31tempMAX;
+uint8_t SHT31humMIN,SHT31humMAX;
 static uint8_t  keep = 0;
 extern uint8_t  sleep_status;
 extern __IO bool ble_sleep_flags;
@@ -33,6 +35,7 @@ extern struct k_work_delayable Reset_work;
 extern struct k_work_delayable Ext_interrupt_work;
 extern struct k_work_delayable find_timestamp1_on_flash_work;
 extern struct k_work_delayable Querysignal_work;
+extern struct k_work_delayable alarm_work;
 extern struct k_timer RetrievalTimer;
 extern struct k_timer OnCheckBLE_timer;
 extern struct k_timer RetestnetworkTimer;
@@ -654,6 +657,106 @@ ATEerror_t at_tlsmod_set(const char *param)
   return AT_OK;
 }
 
+/************** 			AT+SHT31ALARM		 **************/
+ATEerror_t at_sht3xtempalarm_get(const char *param)
+{
+	if(keep)
+		rsp_send(AT SHTEMP"=");
+	rsp_send("%d,%d\r\n",SHT31tempMIN,SHT31tempMAX);	
+
+  return AT_OK;
+}
+
+ATEerror_t at_sht3xtempalarm_set(const char *param)
+{
+	int8_t shtempMin_temp,shtempMAX_temp;
+	char *param_temp;
+	param_temp=param;
+   	param_temp[strlen(param)]='\0';
+	if((tiny_sscanf(param_temp, "%d,%d", &shtempMin_temp,&shtempMAX_temp) != 2))
+	{
+		return AT_PARAM_ERROR;
+	}
+
+	if(strchr(param,',')==NULL)
+	{
+		return AT_PARAM_ERROR;
+	}	
+
+	if((shtempMin_temp<-40)||(shtempMin_temp>125)||(shtempMAX_temp<-40)||(shtempMAX_temp>125))
+	{
+		return AT_PARAM_ERROR;	
+	}
+	else{
+		SHT31tempMIN=shtempMin_temp;
+		SHT31tempMAX=shtempMAX_temp;	
+	}	
+	
+  return AT_OK;
+}
+
+ATEerror_t at_sht3xhumalarm_get(const char *param)
+{
+	if(keep)
+		rsp_send(AT SHHUM"=");
+	rsp_send("%d,%d\r\n",SHT31humMIN,SHT31humMAX);	
+
+  return AT_OK;
+}
+
+ATEerror_t at_sht3xhumalarm_set(const char *param)
+{
+	uint8_t shthumMin_temp,shthumMAX_temp;
+	char *param_temp;
+	param_temp=param;
+   	param_temp[strlen(param)]='\0';
+	if((tiny_sscanf(param_temp, "%d,%d", &shthumMin_temp,&shthumMAX_temp) != 2))
+	{
+		return AT_PARAM_ERROR;
+	}
+
+	if(strchr(param,',')==NULL)
+	{
+		return AT_PARAM_ERROR;
+	}	
+
+	if((shthumMin_temp>100)||(shthumMAX_temp>100)||(shthumMAX_temp<0)||(shthumMin_temp<0))
+	{
+		return AT_PARAM_ERROR;	
+	}
+	else{
+		SHT31humMIN=shthumMin_temp;
+		SHT31humMAX=shthumMAX_temp;		
+	}	
+	
+  return AT_OK;
+}
+
+/************** 			AT+ATDC		**************/
+ATEerror_t at_atdc_get(const char *param)
+{
+	if(keep)
+		rsp_send(AT ATDC"=");
+	rsp_send("%d\r\n",sys.atdc);	
+	return AT_OK;
+}
+
+ATEerror_t at_atdc_set(const char *param)
+{
+	uint8_t tem = atoi(param);
+	if(tem > 255)
+	{
+		return AT_PARAM_ERROR;
+	}
+	sys.atdc = tem;
+	if(sys.atdc!=0)
+	{
+		k_work_cancel_delayable(&alarm_work);
+		k_work_schedule(&alarm_work, K_SECONDS(sys.atdc*60));
+	}
+	return AT_OK;
+}
+
 /************** 			AT+SLEEP		 **************/
 ATEerror_t at_sleep_run(const char *param)
 {
@@ -675,19 +778,19 @@ ATEerror_t at_sleep_run(const char *param)
 	k_work_cancel_delayable(&find_timestamp1_on_flash_work);
 	k_work_cancel_delayable(&Reset_work);
     k_work_cancel_delayable(&ble_sleep_work);
-
+    k_work_cancel_delayable(&alarm_work);
     EPD_GPIO_Init();
     Paint_NewImage(BW_Image, EPD_WIDTH, EPD_HEIGHT, 90, WHITE);
 	EPD_HW_Init_GUI();
 	Paint_SelectImage(BW_Image);
 	Paint_Clear(WHITE);
-    memcpy(BW_Image,dragino_Image_2,5808);
-    Paint_DrawString_EN(100, 15, "Sleeping", &Font20, WHITE, BLACK);
-	EPD_Display(BW_Image);
+	EPD_HW_Init_Fast();
+    memcpy(BW_Image,dragino_Image_1,5808);
+    Paint_DrawString_CN(214, 4, "1", &Font_status, WHITE, BLACK);
+	EPD_WhiteScreen_ALL_Fast(BW_Image);
 	EPD_DeepSleep();
-
-	ble_sleep_flags=1;
-	k_sleep(K_MSEC(500));				
+    k_sleep(K_MSEC(2000));
+	ble_sleep_flags=1;				
 	printk("AT+PWRM2\n");
 	k_sleep(K_MSEC(100));									
 	
@@ -1168,7 +1271,8 @@ ATEerror_t at_upgrade_set(const char *param)
 		k_work_cancel_delayable(&gps_work);
 		k_work_cancel_delayable(&data_transmission_work);
 		k_work_cancel_delayable(&find_timestamp1_on_flash_work);	
-		k_work_cancel_delayable(&Reset_work);	  
+		k_work_cancel_delayable(&Reset_work);	 
+	    k_work_cancel_delayable(&alarm_work);	 
 		k_work_schedule(&fota_upgrade_work,K_SECONDS(5));
 		k_work_schedule(&Reset_work,K_SECONDS(600));	
 	  }
@@ -1244,6 +1348,11 @@ void Flash_Store_Config(void)
 	store_config_in_flash[37]=sys.sfntime& 0xFF;
 	store_config_in_flash[38]=sys.lte_prefer;
  	store_config_in_flash[39]=nb.cert_status;
+ 	store_config_in_flash[40]=SHT31tempMIN& 0xFF;
+	store_config_in_flash[41]=SHT31tempMAX& 0xFF;
+	store_config_in_flash[42]=SHT31humMIN& 0xFF;
+	store_config_in_flash[43]=SHT31humMAX& 0xFF;
+ 	store_config_in_flash[44]=sys.atdc;
 
 	for(uint8_t i=0;i<strlen((char*)user.deui);i++)
 		store_config_in_flash[80+i]=user.deui[i];
@@ -1324,6 +1433,11 @@ void Flash_Read_Config(void)
     sys.sfntime=read_config_in_flash[36]<<8 | read_config_in_flash[37];	
 	sys.lte_prefer=read_config_in_flash[38];
     nb.cert_status=read_config_in_flash[39];
+    SHT31tempMIN=read_config_in_flash[40];
+    SHT31tempMAX=read_config_in_flash[41];
+	SHT31humMIN=read_config_in_flash[42];
+	SHT31humMAX=read_config_in_flash[43];
+	sys.atdc=read_config_in_flash[44];
 
 	for(uint8_t i=0;i<15;i++)
 	{

@@ -9,6 +9,7 @@
 static char sensor_data[CONFIG_DATA_UPLOAD_SIZE_BYTES]={0};
 SENSOR sensor ={.data=sensor_data};
 extern unsigned char BW_Image[5808];
+extern uint8_t  alarm_flags;
 
 void collect_data(SENSOR* Sensor)
 {	
@@ -26,8 +27,8 @@ void txPayLoadDeal(SENSOR* Sensor)
 
 	struct tm localtime;
 	SysTimeLocalTime( sensor.time_stamp, &localtime ); 	  	
-	sprintf(Sensor->data+strlen(Sensor->data), "{\"IMEI\":\"%s\",\"IMSI\":\"%s\",\"Model\":\"%s\",\"fcnt\":\"%d\",\"signal\":\"%d\",\"bat\":%.2f,\"temperature\":%.1f,\"humidity\":%.1f,\"time\":\"%d-%d-%dT%02d:%02d:%02dZ\",\"latitude\":%f,\"longitude\":%f,\"gps_time\":\"%02u/%02u/%02u,%02u:%02u:%02u\"}\0",
-	user.deui,user.ccid,firmware_title,sys.uplink_count,nb.singal,Sensor->bat_mv/1000.0,Sensor->temSHT,Sensor->humSHT,localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec,
+	sprintf(Sensor->data+strlen(Sensor->data), "{\"IMEI\":\"%s\",\"IMSI\":\"%s\",\"Model\":\"%s\",\"fcnt\":\"%d\",\"signal\":\"%d\",\"bat\":%.2f,\"temperature\":%.1f,\"humidity\":%.1f,\"alarm\":\"%d\",\"i_flag\":\"%d\",\"time\":\"%d-%d-%dT%02d:%02d:%02dZ\",\"latitude\":%f,\"longitude\":%f,\"gps_time\":\"%02u/%02u/%02u,%02u:%02u:%02u\"}\0",
+	user.deui,user.ccid,firmware_title,sys.uplink_count,nb.singal,Sensor->bat_mv/1000.0,Sensor->temSHT,Sensor->humSHT,alarm_flags,sys.exit_flag,localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec,
 	sensor.latitude,sensor.longitude,sensor.gps_year,sensor.gps_month,sensor.gps_day,sensor.gps_hour,
 	sensor.gps_minute,sensor.gps_seconds);      
     
@@ -38,28 +39,29 @@ void txPayLoadDeal(SENSOR* Sensor)
 	EPD_HW_Init_GUI();
 	Paint_SelectImage(BW_Image);//Set the virtual canvas data storage location
 	Paint_Clear(WHITE);
+	EPD_HW_Init_Fast();
      memcpy(BW_Image,dragino_data,5808);	
 	 	
 	if(Sensor->bat_mv>3300)
-	 Paint_DrawString_CN(220, 2, "4", &Font54, WHITE, BLACK);		
+	 Paint_DrawString_CN(220, 2, "4", &Font_bat, WHITE, BLACK);		
 	else if(Sensor->bat_mv>3100)	
-	 Paint_DrawString_CN(220, 2, "3", &Font54, WHITE, BLACK);	
+	 Paint_DrawString_CN(220, 2, "3", &Font_bat, WHITE, BLACK);	
 	else if(Sensor->bat_mv>3000)	
-	 Paint_DrawString_CN(220, 2, "1", &Font54, WHITE, BLACK);	
+	 Paint_DrawString_CN(220, 2, "1", &Font_bat, WHITE, BLACK);	
 	else if(Sensor->bat_mv>2800)	
-	 Paint_DrawString_CN(220, 2, "1", &Font54, WHITE, BLACK);		
-	else if(Sensor->bat_mv<2700)	
-	 Paint_DrawString_CN(220, 2, "0", &Font54, WHITE, BLACK);	
+	 Paint_DrawString_CN(220, 2, "1", &Font_bat, WHITE, BLACK);		
+	else
+	 Paint_DrawString_CN(220, 2, "0", &Font_bat, WHITE, BLACK);	
 
 
 	if(nb.singal>25)
-	 Paint_DrawString_CN(188, 3, "4", &Fontpic, WHITE, BLACK);	
+	 Paint_DrawString_CN(188, 3, "4", &Font_signal, WHITE, BLACK);	
 	else if(nb.singal>20)	
-	 Paint_DrawString_CN(188, 3, "3", &Fontpic, WHITE, BLACK);	
+	 Paint_DrawString_CN(188, 3, "3", &Font_signal, WHITE, BLACK);	
 	else if(nb.singal>12)	
-	 Paint_DrawString_CN(188, 3, "2", &Fontpic, WHITE, BLACK);	
-	else if(nb.singal>6)	
-	 Paint_DrawString_CN(188, 3, "1", &Fontpic, WHITE, BLACK);			
+	 Paint_DrawString_CN(188, 3, "2", &Font_signal, WHITE, BLACK);	
+	else
+	 Paint_DrawString_CN(188, 3, "1", &Font_signal, WHITE, BLACK);			
 
     memset(screen_data,0,sizeof(screen_data));
     if(Sensor->temSHT<0)
@@ -81,7 +83,7 @@ void txPayLoadDeal(SENSOR* Sensor)
 	fabs_value = fabs_value%10;	
     sprintf(screen_data,"%d",fabs_value);		
 	Paint_DrawString_CN(230, 111, (const char*)screen_data, &Font30, WHITE, BLACK);		 
-	EPD_Display(BW_Image);
+	EPD_WhiteScreen_ALL_Fast(BW_Image);
 	EPD_DeepSleep();
 }
 
