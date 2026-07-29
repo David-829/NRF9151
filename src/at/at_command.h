@@ -29,11 +29,8 @@
 #define PUBTOPIC	 "+PUBTOPIC"
 #define SUBTOPIC	 "+SUBTOPIC"
 #define _5VT    	 "+5VT"
-#define EXT      	 "+EXT"
 #define PRO     	 "+PRO"
 #define RXDL     	 "+RXDL"
-#define WEIGRE     "+WEIGRE"
-#define WEIGAP     "+WEIGAP"
 #define LDATA      "+LDATA"
 #define GETSENSORVALUE      "+GETSENSORVALUE"
 #define DNSCFG     "+DNSCFG"	
@@ -112,16 +109,10 @@ ATEerror_t at_subtopic_set(const char *param);
 ATEerror_t at_ldata_get(const char *param);
 ATEerror_t at_5vt_set(const char *param);
 ATEerror_t at_5vt_get(const char *param);
-ATEerror_t at_ext_get(const char *param);
-ATEerror_t at_ext_set(const char *param);
 ATEerror_t at_pro_set(const char *param);
 ATEerror_t at_pro_get(const char *param);
 ATEerror_t at_rxdl_set(const char *param);
 ATEerror_t at_rxdl_get(const char *param);
-ATEerror_t at_weight_reset(const char *param);
-ATEerror_t at_weight_get(const char *param);
-ATEerror_t at_weight_GapValue_set(const char *param);
-ATEerror_t at_weight_GapValue_get(const char *param);
 ATEerror_t at_getsensorvalue_set(const char *param);
 ATEerror_t at_dnscfg_get(const char *param);
 ATEerror_t at_dnscfg_set(const char *param);
@@ -138,15 +129,15 @@ ATEerror_t at_gtdc_set(const char *param);
 ATEerror_t at_gtdc_get(const char *param);
 ATEerror_t at_iotmod_set(const char *param);
 ATEerror_t at_iotmod_get(const char *param);
-/* ATEerror_t at_PDTA_set(const char *param);
+ATEerror_t at_PDTA_set(const char *param);
 ATEerror_t at_PLDTA_set(const char *param);
-ATEerror_t at_CLRDTA_run(const char *param); */
+ATEerror_t at_CLRDTA_run(const char *param);
 ATEerror_t at_udpmod_set(const char *param);
 ATEerror_t at_udpmod_get(const char *param);
 ATEerror_t at_sfnt_set(const char *param);
 ATEerror_t at_sfnt_get(const char *param);
-/* ATEerror_t at_redpt_set(const char *param);
-ATEerror_t at_redpt_get(const char *param); */
+ATEerror_t at_redpt_set(const char *param);
+ATEerror_t at_redpt_get(const char *param);
 ATEerror_t at_debug_set(const char *param);
 ATEerror_t at_debug_get(const char *param);
 ATEerror_t at_cops_set(const char *param);
@@ -386,17 +377,6 @@ static const struct ATCommand_s ATCommand[] =
     .set = at_5vt_set,
     .run = at_return_error,
   },
-			/** AT+EXT **/	
-	{
-    .string = AT EXT,
-		.size_string = sizeof(EXT) - 1,
-#ifndef NO_HELP
-    .help_string = AT EXT "     : Get or Set Count value",
-#endif
-    .get = at_ext_get,
-    .set = at_ext_set,
-    .run = at_return_error,
-  },  
 			/** AT+PRO **/	
 	{
     .string = AT PRO,
@@ -419,28 +399,6 @@ static const struct ATCommand_s ATCommand[] =
     .set = at_rxdl_set,
     .run = at_return_error,
   },
-			/** AT+WEIGAP **/	
-	{
-    .string = AT WEIGAP,
-		.size_string = sizeof(WEIGAP) - 1,
-#ifndef NO_HELP
-    .help_string = AT WEIGAP "  : Get or Set the GapValue of weight",
-#endif
-    .get = at_weight_GapValue_get,
-    .set = at_weight_GapValue_set,
-    .run = at_return_error,
-  },
-			/** AT+WEIGRE **/	
-	{
-    .string = AT WEIGRE,
-		.size_string = sizeof(WEIGRE) - 1,
-#ifndef NO_HELP
-    .help_string = AT WEIGRE "  : Get weight or set weight to 0g",
-#endif
-    .get = at_weight_get,
-    .set = at_return_error,
-    .run = at_weight_reset,
-  },  
 			/** AT+GETSENSORVALUE **/	
 	{
     .string = AT GETSENSORVALUE,
@@ -541,7 +499,7 @@ static const struct ATCommand_s ATCommand[] =
     .run = at_return_error,
 	}, 
 
-/* 	{
+	{
 	  .string = AT PDTA,
     .size_string = sizeof(AT PDTA) - 1,
 #ifndef NO_HELP
@@ -572,7 +530,7 @@ static const struct ATCommand_s ATCommand[] =
     .get = at_return_error,
     .set = at_return_error,
     .run = at_CLRDTA_run,
-	}, */
+	},
       	/** AT+UDPMOD **/			
 	{
 	  .string = AT UDPMOD,
@@ -606,7 +564,7 @@ static const struct ATCommand_s ATCommand[] =
     .set = at_return_error,
     .run = at_return_error,
   },
-/* 	{
+	{
 	  .string = AT REDPT,
     .size_string = sizeof(AT REDPT) - 1,
 #ifndef NO_HELP
@@ -615,7 +573,7 @@ static const struct ATCommand_s ATCommand[] =
     .get = at_redpt_get,
     .set = at_redpt_set,
     .run = at_return_error,
-	}, */
+	},
 	{
 	  .string = AT DEBUG,
     .size_string = sizeof(AT DEBUG) - 1,

@@ -127,13 +127,10 @@ static void OnPressButtonTimeoutEvent(void);
 static void OnWDT_TimeoutEvent(void);
 static void OnRetestnetwork_TimeoutEvent(void);
 void Ondebug_TimeoutEvent(void);
-void lte_connect_Event(void);
 void StartRetrieval(void);
 NRF_MODEM_LIB_ON_INIT(lwm2m_init_hook, on_modem_lib_init, NULL);
 NRF_MODEM_LIB_ON_DFU_RES(main_dfu_hook, on_modem_dfu_res, NULL);
 void EX_GPIO_Init(uint8_t state);
-void EX_GPIO_Init_pa4(uint8_t state);
-void EX_GPIO_Init_pa8(uint8_t state);
 struct k_timer OnWDT_timer;
 struct k_timer OnCheckBLE_timer;
 struct k_timer RetrievalTimer;
@@ -199,13 +196,9 @@ static void Querysignal_fn(struct k_work *work)
 		printk("Failed to query the attached network\r\n");
 	}
 	else
-		printk("Connect status:%d\r\n",peram1);				
-	k_work_schedule(&Querysignal_work, K_SECONDS(10));		
-	
-	if(peram1==1)
-	{
-		lte_connect_Event();
-	}
+		printk("Connect status:%d\r\n",peram1);	
+				
+	k_work_schedule(&Querysignal_work, K_SECONDS(10));			
 }
 
 void StartRetrieval(void)
@@ -213,12 +206,6 @@ void StartRetrieval(void)
     /* send everytime timer elapses */
 	k_timer_init(&RetrievalTimer, OnRetrievalTimeoutEvent, NULL);
 	OnRetrievalTimeoutEvent();
-}
-
-void lte_connect_Event(void)
-{
-	k_sem_give(&lte_connected_sem);
-	nb.lte_connect=success;
 }
 
 static void wdt_event_handler(nrf_wdt_event_t event_type, uint32_t requests, void *p_context)
@@ -612,10 +599,10 @@ void user_interrupt_event(const struct device *dev,struct gpio_callback *gpio_ca
 	int err;	
 	 gpio_remove_callback(dev, gpio_callback);
 
-		if(sensor.count_mode==1)
-			sensor.exit_count++;
-		else
-		{
+		//if(sensor.count_mode==1)
+		//	sensor.exit_count++;
+		//else
+		//{
 			if(nb.lte_connect==success && nb.uplink_flag==no_status)
 			{			
 				sys.exit_flag=1;  
@@ -625,56 +612,14 @@ void user_interrupt_event(const struct device *dev,struct gpio_callback *gpio_ca
 				} 
 				k_work_schedule(&Ext_interrupt_work,K_NO_WAIT);
 			}
-		}
-}
-
-void user_interrupt_Pa4_event(const struct device *dev,struct gpio_callback *gpio_callback, uint32_t)
-{
-	int err;	
-	 gpio_remove_callback(dev, gpio_callback);
-
-		if(sensor.count_mode==1)
-			sensor.exit_count_pa4++;
-		else
-		{
-			if(nb.lte_connect==success && nb.uplink_flag==no_status)
-			{			
-				sys.exit_flag_pa4=1;  
-				err = wake_user_serial();
-				if (err) {
-					LOG_ERR("Failed to power on uart: %d", err);
-				} 
-				k_work_schedule(&Ext_interrupt_work,K_NO_WAIT);
-			}
-		}
-}
-
-void user_interrupt_Pa8_event(const struct device *dev,struct gpio_callback *gpio_callback, uint32_t)
-{
-	int err;	
-	gpio_remove_callback(dev, gpio_callback);
-	 
-		if(sensor.count_mode==1)
-			sensor.exit_count_pa8++;
-		else
-		{
-			if(nb.lte_connect==success && nb.uplink_flag==no_status)
-			{
-				sys.exit_flag_pa8=1;  
-				err = wake_user_serial();
-				if (err) {
-					LOG_ERR("Failed to power on uart: %d", err);
-				} 
-				k_work_schedule(&Ext_interrupt_work,K_NO_WAIT);
-			}
-		}
+		//}
 }
 
 void EX_GPIO_Init(uint8_t state)
 {
 	if(state == 0)
 	{
-	 configure_gpio(CONFIG_Interrupt_Pin,  GPIO_INPUT );
+	 configure_gpio(CONFIG_Interrupt_Pin,  GPIO_DISCONNECTED );
 	 EX_GPIO_interrupt_Init(user_interrupt_event,GPIO_INT_DISABLE);
 	}
 	else if(state == 1)
@@ -691,56 +636,6 @@ void EX_GPIO_Init(uint8_t state)
     {
 	 configure_gpio(CONFIG_Interrupt_Pin,  GPIO_INPUT );
 	 EX_GPIO_interrupt_Init(user_interrupt_event,GPIO_INT_EDGE_RISING);	
-	}
-	
-}
-
-void EX_GPIO_Init_pa4(uint8_t state)
-{
-	if(state == 0)
-	{
-	 configure_gpio(CONFIG_Interrupt_Pa4,  GPIO_INPUT );
-	 EX_GPIO_interrupt_Init(user_interrupt_Pa4_event,GPIO_INT_DISABLE);
-	}
-	else if(state == 1)
-	{
-	 configure_gpio(CONFIG_Interrupt_Pa4,  GPIO_INPUT );
-	 EX_GPIO_interrupt_Init(user_interrupt_Pa4_event,GPIO_INT_EDGE_BOTH);
-	}
-	else if(state == 2)
-	{
-	 configure_gpio(CONFIG_Interrupt_Pa4,  GPIO_INPUT );
-	 EX_GPIO_interrupt_Init(user_interrupt_Pa4_event,GPIO_INT_EDGE_FALLING);	
-	}
-	else if(state == 3)
-    {
-	 configure_gpio(CONFIG_Interrupt_Pa4,  GPIO_INPUT );
-	 EX_GPIO_interrupt_Init(user_interrupt_Pa4_event,GPIO_INT_EDGE_RISING);	
-	}
-	
-}
-
-void EX_GPIO_Init_pa8(uint8_t state)
-{
-	if(state == 0)
-	{
-	 configure_gpio(CONFIG_Interrupt_Pa8,  GPIO_INPUT );
-	 EX_GPIO_interrupt_Init(user_interrupt_Pa8_event,GPIO_INT_DISABLE);
-	}
-	else if(state == 1)
-	{
-	 configure_gpio(CONFIG_Interrupt_Pa8,  GPIO_INPUT );
-	 EX_GPIO_interrupt_Init(user_interrupt_Pa8_event,GPIO_INT_EDGE_BOTH);
-	}
-	else if(state == 2)
-	{
-	 configure_gpio(CONFIG_Interrupt_Pa8,  GPIO_INPUT );
-	 EX_GPIO_interrupt_Init(user_interrupt_Pa8_event,GPIO_INT_EDGE_FALLING);	
-	}
-	else if(state == 3)
-    {
-	 configure_gpio(CONFIG_Interrupt_Pa8,  GPIO_INPUT );
-	 EX_GPIO_interrupt_Init(user_interrupt_Pa8_event,GPIO_INT_EDGE_RISING);	
 	}
 	
 }
@@ -821,9 +716,7 @@ static void user_key_work_fn(struct k_work *work)
 			{
               *((uint8_t *)(0x2003F000))=0xA8;				
 			  sleep_status=2;
-			  EX_GPIO_Init(0);
-			  EX_GPIO_Init_pa4(0);
-			  EX_GPIO_Init_pa8(0);	
+			  EX_GPIO_Init(0);	
 			  nb.uplink_flag = no_status;
 			  wake_user_serial();
 			  k_timer_stop(&ReleaseTimer);
@@ -1370,9 +1263,9 @@ static uint8_t data_transmission_work_fn(struct k_work *work)
    }  
  }
   collect_data(&sensor);
- /*  read_sensor_data(sysTimeCurrent.Seconds,sensor.bat_mv,sensor.temSHT*10,sensor.humSHT*10,sys.exit_flag);	
+  read_sensor_data(sysTimeCurrent.Seconds,sensor.bat_mv,sensor.temSHT*10,sensor.humSHT*10,sys.exit_flag);	
   write_address=find_addr(write_address);
-  write_address=store_sensor_data(write_address,bsp_sensor_data); */  
+  write_address=store_sensor_data(write_address,bsp_sensor_data);  
 
   if(sensor.time_stamp!=0 && retransmission_send==1)
  {						 
@@ -1470,12 +1363,10 @@ uint8_t user_key_transmission(void)
   collect_data(&sensor);
  if(sys.exit_flag==1)
  {
-/*   read_sensor_data(sysTimeCurrent.Seconds,sensor.bat_mv,sensor.temSHT*10,sensor.humSHT*10,sys.exit_flag);	
+  read_sensor_data(sysTimeCurrent.Seconds,sensor.bat_mv,sensor.temSHT*10,sensor.humSHT*10,sys.exit_flag);	
   write_address=find_addr(write_address);
-  write_address=store_sensor_data(write_address,bsp_sensor_data);   */ 
+  write_address=store_sensor_data(write_address,bsp_sensor_data);   
  }
-   if(getsensorvalue_flag==0)
-  {  
    if(sensor.time_stamp!=0 && retransmission_send==1)
   {						 
     end_record_timestamp=sensor.time_stamp;		
@@ -1505,6 +1396,8 @@ uint8_t user_key_transmission(void)
 	return 1;
   }
 
+  if(getsensorvalue_flag==0)
+  {
 	sprintf(record_log+strlen(record_log), "*****Upload start:%d*****\r\n",sys.uplink_count);
     printk("*****Upload start:%d*****\r\n",sys.uplink_count++);	 	
 	
@@ -1536,14 +1429,10 @@ uint8_t user_key_transmission(void)
 	{
 	modem_entersleep();
 	}
-	if(sys.exit_flag==1 || sys.exit_flag_pa4==1 || sys.exit_flag_pa8==1)
+	if(sys.exit_flag==1)
 	{
 	 EX_GPIO_Init(sys.inmod);
-	 EX_GPIO_Init_pa4(sys.inmod_pa4);
-	 EX_GPIO_Init_pa8(sys.inmod_pa8);	 
 	 sys.exit_flag=0;
-	 sys.exit_flag_pa4=0;
-	 sys.exit_flag_pa8=0;	 	 
 	}
 	return 0;
 }
@@ -1855,7 +1744,7 @@ static void lte_handler(const struct lte_lc_evt *const evt)
 		break;
 	case LTE_LC_EVT_RRC_UPDATE:
 		printk("RRC mode: %s\n",
-		       evt->rrc_mode == LTE_LC_RRC_MODE_CONNECTED ? "Connected" : "Idle\n");	   
+		       evt->rrc_mode == LTE_LC_RRC_MODE_CONNECTED ? "Connected" : "Idle\n");
 		break;
 	case LTE_LC_EVT_CELL_UPDATE:
 		printk("LTE cell changed: Cell ID: %d, Tracking area: %d\n",
@@ -1880,7 +1769,7 @@ static void lte_handler(const struct lte_lc_evt *const evt)
 		       evt->rai_cfg.mcc,
 		       evt->rai_cfg.mnc,
 		       evt->rai_cfg.as_rai,
-		       evt->rai_cfg.cp_rai);				   
+		       evt->rai_cfg.cp_rai);
 		break;
 	default:
 		break;
@@ -1889,7 +1778,7 @@ static void lte_handler(const struct lte_lc_evt *const evt)
 
 void product_information_print(void)
 {
-	printk("DRAGINO SN50v3-FB NB-IoT Sensor Node\r\n"
+	printk("DRAGINO S31-FB NB-IoT Temperature & Humidity SensorManual\r\n"
 										"Image Version: "AT_VERSION_STRING "\r\n"
 										"NB-IoT Stack : "nbiot_stack	 "\r\n"
 	                  "Protocol in Used: ");
@@ -1982,16 +1871,13 @@ int main(void)
  	rename_ble();
 	GPIO_BLE_STATUS_Ioinit(); 
 	User_Init();
-	work_init();			
+	work_init();		
   if(nb.cert_status==0)
   {
     StartCheckBLE();
     EX_GPIO_Init(sys.inmod);
-	EX_GPIO_Init_pa4(sys.inmod_pa4);	
-	EX_GPIO_Init_pa8(sys.inmod_pa8);	
 	write_address=FLASH_SENSOR_DATA_START_ADDR;
 	write_address=find_addr_first_after_systemreset(write_address);	
-	
 	BSP_sensor_Init();
 	product_information_print();
 	
@@ -2028,7 +1914,7 @@ int main(void)
 		k_work_schedule(&Reset_work,K_SECONDS(sys.tdc));			
     }
     
-    if(nb.lte_connect==success&&sleep_status==0)
+    if(nb.lte_connect==success)
    {
 	 k_work_cancel_delayable(&Querysignal_work);		
      NBTASK();
@@ -2052,6 +1938,7 @@ int main(void)
 	  write_log_address=find_serial_log_addr(write_log_address);
 	  write_log_address=store_serial_log_data(write_log_address,record_log); 	
     }
+
 	k_work_schedule(&data_transmission_work, K_NO_WAIT);
    }
    

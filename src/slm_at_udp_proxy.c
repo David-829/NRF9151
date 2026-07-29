@@ -425,7 +425,7 @@ static void udp_thread_func(void *p1, void *p2, void *p3)
 				}
 				if(check_timestamp_downlink_flag==0 &&nb.ack_send_flag == no_status)
 				{
-/* 				  if(strstr((char*)slm_data_buf,"Confirm=200") != NULL)
+				  if(strstr((char*)slm_data_buf,"Confirm=200") != NULL)
 	              {
 	               rsp_send("Confirm ACK\r\n");
 	               pro_no_confirm=0;
@@ -445,9 +445,9 @@ static void udp_thread_func(void *p1, void *p2, void *p3)
 				   memset(slm_data_buf, 0, sizeof(slm_data_buf));
 	              }		
 				  else
-				  { */
+				  {
 				    rxPayLoadDeal(slm_data_buf);
-				  //}
+				  }
 			    }
 			}
 		}

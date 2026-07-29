@@ -13,8 +13,7 @@
 #define CONFIG_Power_5v_Pin     24
 
 #define CONFIG_Interrupt_Pin    11
-#define CONFIG_Interrupt_Pa4    19
-#define CONFIG_Interrupt_Pa8    17
+
 
 #define LED_RED_PIN    13
 #define LED_GREEN_PIN  12
@@ -26,28 +25,10 @@ typedef struct
 {
 	uint8_t  	exit_state;
 	uint8_t  	exit_level;
-	uint8_t  	exit_state_pa4;
-	uint8_t  	exit_level_pa4;
-	uint8_t  	exit_state_pa8;
-	uint8_t  	exit_level_pa8;		
-	uint32_t 	exit_count;
-	uint32_t 	exit_count_pa4;
-	uint32_t 	exit_count_pa8;	
-	uint8_t 	count_mode;
+	uint32_t 	count;
 	uint32_t 	time_stamp;
-	int 		temDs18b20_1;
-	int 		temDs18b20_2;
-	int 		temDs18b20_3;	
 	float 		humSHT;
 	float 		temSHT;
-	float temp_tmp117;
-	int32_t Weight;
-	uint16_t 	adc1;
-	uint16_t 	adc2;
-	uint16_t 	adc3;
-	uint16_t  distance;
-	uint16_t illuminance;
-	float 		GapValue;		
 	int 	    bat_mv;
 	char*  		data;	
 	uint16_t  data_len;	

@@ -2,8 +2,6 @@
 #include <zephyr/kernel.h>
 #include <stdio.h>
 #include <string.h>
-#include <zephyr/drivers/gpio.h>
-#include <hal/nrf_gpio.h>
 #include <nrf_errno.h>
 #include "at_command.h"
 #include "slm_at_host.h"
@@ -11,7 +9,6 @@
 #include "nbInit/nbInit.h"
 #include "flash/flash_eraseprogram.h"
 #include "payload.h"
-#include "weight/weight.h"
 extern uint8_t current_firmware_ver;
 extern uint8_t mcu_pwd[8]; 
 extern uint8_t fota_url[200]; 
@@ -25,8 +22,6 @@ uint8_t  getsensorvalue_flag = 0;
 extern uint8_t user_key_transmission(void);
 extern void Ondebug_TimeoutEvent(void);
 extern void EX_GPIO_Init(uint8_t state);
-extern void EX_GPIO_Init_pa4(uint8_t state);
-extern void EX_GPIO_Init_pa8(uint8_t state);
 extern __IO uint32_t write_address;
 extern struct k_work_delayable data_transmission_work;
 extern struct k_work_delayable fota_upgrade_work;
@@ -41,7 +36,7 @@ extern struct k_timer RetrievalTimer;
 extern struct k_timer OnCheckBLE_timer;
 extern struct k_timer RetestnetworkTimer;
 extern struct k_timer Ondebug_timer;
-static const struct device *gpio_dev = DEVICE_DT_GET(DT_NODELABEL(gpio0));
+
 ATEerror_t ATInsPro(char* atdata)
 {
 	uint8_t i = 0;
@@ -156,38 +151,6 @@ ATEerror_t at_mod_set(const char *param)
 	if(mod == 1)
 	{
 	   rsp_send("\r\nDefault mode\r\n");
-	}
-	else if(mod == 2)
-	{
-	   rsp_send("\r\nDistance mode\r\n");
-	}	
-	else if(mod == 3)
-	{
-	   rsp_send("\r\n3xADC + I2C mode\r\n");
-	}	
-	else if(mod == 4)
-	{
-	   rsp_send("\r\n3xDS18B20 mode\r\n");
-	}	
-	else if(mod == 5)
-	{
-	   rsp_send("\r\nWeiget mode\r\n");
-	}	
-	else if(mod == 6)
-	{
-	   rsp_send("\r\nCounting mode\r\n");
-	}	
-	else if(mod == 7)
-	{
-	   rsp_send("\r\nThree interrupt contact mode\r\n");
-	}	
-	else if(mod == 8)
-	{
-		printf("\r\nCount+SHT31 mode\r\n");
-	}
-	else if(mod == 9)
-	{
-		printf("\r\nUse Sensor is TMP117\r\n");
 	}
 	else
 	{
@@ -316,29 +279,21 @@ ATEerror_t at_inmod_get(const char *param)
 {
 	if(keep)
 		rsp_send("AT+INTMOD=");
-	    rsp_send("1:%d,2:%d,3:%d\r\n",sys.inmod,sys.inmod_pa4,sys.inmod_pa8);		
+	rsp_send("%d\r\n",sys.inmod);
+	
   return AT_OK;
 }
 
 ATEerror_t at_inmod_set(const char *param)
 {
-	uint8_t aa,bb,cc;	
-	char *param_temp;
-	param_temp=param;
-   	param_temp[strlen(param)]='\0';
-	
-	if((tiny_sscanf(param_temp, "%d,%d,%d", &aa,&bb,&cc) != 3))
+	sys.inmod = atoi(param);
+	if(sys.inmod != 0 && sys.inmod != 1 && sys.inmod != 2 && sys.inmod != 3)
 	{
 		return AT_PARAM_ERROR;
-	}	
+	}
 
-		sys.inmod=aa;
-		sys.inmod_pa4=bb;
-		sys.inmod_pa8=cc;			
-	    EX_GPIO_Init(sys.inmod);
-		EX_GPIO_Init_pa4(sys.inmod_pa4);
-		EX_GPIO_Init_pa8(sys.inmod_pa8);	
-	
+	EX_GPIO_Init(sys.inmod);
+
   return AT_OK;
 }
 
@@ -561,36 +516,6 @@ ATEerror_t at_5vt_set(const char *param)
   return AT_OK;
 }
 
-/************** 			AT+EXT		**************/
-ATEerror_t at_ext_get(const char *param)
-{
-	if(keep)
-		rsp_send(AT EXT"=");
-	rsp_send("1:%d,2:%d,3:%d,%d\r\n",sensor.exit_count,sensor.exit_count_pa4,sensor.exit_count_pa8,sensor.count_mode);
-  return AT_OK;
-}
-
-ATEerror_t at_ext_set(const char *param)
-{
-	uint32_t aa,bb,cc;
-	uint8_t dd;
-	char *param_temp;
-	param_temp=param;
-   	param_temp[strlen(param)]='\0';
-	
-	if((tiny_sscanf(param_temp, "%d,%d,%d,%d", &aa,&bb,&cc,&dd) != 4))
-	{
-		return AT_PARAM_ERROR;
-	}
-
-	sensor.exit_count=aa;
-	sensor.exit_count_pa4=bb;
-	sensor.exit_count_pa8=cc;			
-    sensor.count_mode=dd;	
-	
-	return AT_OK;
-}
-
 /************** 			AT+PRO		 **************/
 ATEerror_t at_pro_get(const char *param)
 {
@@ -646,65 +571,6 @@ ATEerror_t at_rxdl_get(const char *param)
   return AT_OK;
 }
 
-/************** 			AT+WEIGHT		**************/
-ATEerror_t at_weight_reset(const char *param)
-{
-	gpio_pin_set(gpio_dev, CONFIG_Power_5v_Pin, 0);
-	WEIGHT_SCK_Init();
-	WEIGHT_DOUT_Init();
-	Get_Maopi();
-	k_sleep(K_MSEC(500));
-    Get_Maopi();
-	WEIGHT_SCK_DeInit();
-	WEIGHT_DOUT_DeInit();		
-	gpio_pin_set(gpio_dev, CONFIG_Power_5v_Pin, 1);	
-	return AT_OK;	
-}
-
-ATEerror_t at_weight_get(const char *param)
-{
-	if(!keep)
-		rsp_send("%0.1f g\r\n",(float)Get_Weight());
-	
-	return AT_OK;
-}
-
-ATEerror_t at_weight_GapValue_set(const char *param)
-{
-	uint16_t gapvalue_a = 0;
-	uint8_t  gapvalue_b = 0;
-	uint32_t value1;	
-	
-
-	value1 = atoi(param);
-	gapvalue_a = value1/10;
-	gapvalue_b = value1%10;	
-
-	if (gapvalue_b<10)
-	{
-		sensor.GapValue=gapvalue_a+((float)gapvalue_b/10.0);
-		Get_Weight();
-	}
-	else
-	{
-		return AT_PARAM_ERROR;
-	}
-	
-  return AT_OK;	
-}
-
-ATEerror_t at_weight_GapValue_get(const char *param)
-{
-	if(sensor.GapValue == 0)
-	{
-		sensor.GapValue = 400.0;
-	}
-	if(keep)
-		rsp_send("AT+WEIGRE=");
-	rsp_send("%0.1f\r\n",sensor.GapValue);
-		
-  return AT_OK;		
-}
 
 /************** 			AT+GETSENSORVALUE		 **************/
 ATEerror_t at_getsensorvalue_set(const char *param)
@@ -794,8 +660,6 @@ ATEerror_t at_sleep_run(const char *param)
     *((uint8_t *)(0x2003F000))=0xA8;				
 	sleep_status=2;
 	EX_GPIO_Init(0);
-	EX_GPIO_Init_pa4(0);	
-	EX_GPIO_Init_pa8(0);		
 	nb.uplink_flag = no_status;	
 	k_timer_stop(&ReleaseTimer);
 	k_timer_stop(&RetrievalTimer);
@@ -1368,21 +1232,6 @@ void Flash_Store_Config(void)
 	store_config_in_flash[37]=sys.sfntime& 0xFF;
 	store_config_in_flash[38]=sys.lte_prefer;
  	store_config_in_flash[39]=nb.cert_status;
- 	store_config_in_flash[40]=sys.inmod_pa4;
- 	store_config_in_flash[41]=sys.inmod_pa8;
-	store_config_in_flash[42]=sensor.exit_count>>24 & 0xFF;	
-	store_config_in_flash[43]=sensor.exit_count>>16 & 0xFF;
-	store_config_in_flash[44]=sensor.exit_count>>8 & 0xFF;
-	store_config_in_flash[45]=sensor.exit_count & 0xFF;
-	store_config_in_flash[46]=sensor.exit_count_pa4>>24 & 0xFF;	
-	store_config_in_flash[47]=sensor.exit_count_pa4>>16 & 0xFF;
-	store_config_in_flash[48]=sensor.exit_count_pa4>>8 & 0xFF;
-	store_config_in_flash[49]=sensor.exit_count_pa4 & 0xFF;
-	store_config_in_flash[50]=sensor.exit_count_pa8>>24 & 0xFF;	
-	store_config_in_flash[51]=sensor.exit_count_pa8>>16 & 0xFF;
-	store_config_in_flash[52]=sensor.exit_count_pa8>>8 & 0xFF;
-	store_config_in_flash[53]=sensor.exit_count_pa8 & 0xFF;
- 	store_config_in_flash[54]=sensor.count_mode;
 
 	for(uint8_t i=0;i<strlen((char*)user.deui);i++)
 		store_config_in_flash[80+i]=user.deui[i];
@@ -1463,12 +1312,6 @@ void Flash_Read_Config(void)
     sys.sfntime=read_config_in_flash[36]<<8 | read_config_in_flash[37];	
 	sys.lte_prefer=read_config_in_flash[38];
     nb.cert_status=read_config_in_flash[39];
-    sys.inmod_pa4=read_config_in_flash[40];
-    sys.inmod_pa8=read_config_in_flash[41];
-    sensor.exit_count=read_config_in_flash[42]<<24 |read_config_in_flash[43]<<16 |read_config_in_flash[44]<<8 | read_config_in_flash[45];
-    sensor.exit_count_pa4=read_config_in_flash[46]<<24 |read_config_in_flash[47]<<16 |read_config_in_flash[48]<<8 | read_config_in_flash[49];
-    sensor.exit_count_pa8=read_config_in_flash[50]<<24 |read_config_in_flash[51]<<16 |read_config_in_flash[52]<<8 | read_config_in_flash[53];
-    sensor.count_mode=read_config_in_flash[54];
 
 	for(uint8_t i=0;i<15;i++)
 	{

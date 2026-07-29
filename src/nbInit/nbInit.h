@@ -12,9 +12,9 @@
 #define MQTT_PRO  0x03
 #define TCP_PRO   0x04
 
-#define firmware_title      "SN50v3-FB"
+#define firmware_title      "S31x-FB"
 #define AT_VERSION_STRING 	"v1.0.0"
-#define product_id 			0x02
+#define product_id 			0x00
 
 typedef enum
 {
@@ -64,12 +64,8 @@ typedef struct
 	uint8_t			pwd_flag;		 		//Password correct flag
 	uint8_t			fdr_flag;		 		//FDR flag
 	uint8_t  		exit_flag;		 	//System external interrupt 
-	uint8_t  		exit_flag_pa4;	
-	uint8_t  		exit_flag_pa8;					
 	uint8_t  		mod;				   	//mode
 	uint8_t  		inmod;			   	//Interrupt mode
-	uint8_t  		inmod_pa4;
-	uint8_t  		inmod_pa8;		
 	uint32_t 		tdc;				   	//Send cycle
 	uint16_t 		power_time;	 		//Power on time 
 	uint32_t 		uplink_count; 	//Number of postings

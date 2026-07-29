@@ -6,14 +6,8 @@
 #include <zephyr/net/socket.h>
 #include <zephyr/drivers/i2c.h>
 #include "sht31/sht31.h"
-#include "DS18B20/DS18B20.h"
 #include "payload.h"
 #include <hal/nrf_gpio.h>
-#include "I2C_A/I2C_A.h"
-#include "ult/ult.h"
-#include "TMP117_I2C/TMP117_I2C.h"
-#include "weight/weight.h"
-#include <zephyr/drivers/gpio.h>
 
 uint8_t current_firmware_ver=0;
 extern uint8_t product_id_read_in_flash;
@@ -42,8 +36,6 @@ extern struct k_timer RetestnetworkTimer;
 extern __IO uint32_t write_address;
 extern void modem_entersleep(void);
 extern void EX_GPIO_Init(uint8_t state);
-extern void EX_GPIO_Init_pa4(uint8_t state);
-extern void EX_GPIO_Init_pa8(uint8_t state);
 LOG_MODULE_REGISTER(user_nbiot, CONFIG_SLM_LOG_LEVEL);
 #define MAX_RETRIES 3
 #define RETRY_DELAY_MS 5000
@@ -64,92 +56,22 @@ extern struct k_timer Ondebug_timer;
 uint32_t first_record_timestamp,end_record_timestamp,record_timestamp_value,packet_record_timestamp=0;
 bool retransmission_send=0;
 K_SEM_DEFINE(mqtt_connect_sem, 0, 1);
-static const struct device *gpio_dev = DEVICE_DT_GET(DT_NODELABEL(gpio0));
-bool bh1750flags=0;
-bool tmp117_connect_status;
-uint8_t i2c_flags=0;
-uint8_t mode2_flag=0;
 
 uint8_t BSP_sensor_Init(void)
 {
-	if((sys.mod==1)||(sys.mod==3)||(sys.mod==8))
-	{	
-		SHT3X_Init(0x44); 
-		if(check_sht31_connect() == 1)
+
+	if(sht3x_Detect() == 1)
+	{
+		sensor_flags=1;
+		printk("Detected SHT3x sensor\r\n");
+		for(uint8_t i=0;i<8;i++)
 		{
-			sensor_flags=1;
-			i2c_flags=1;
-			printk("Detected SHT3x sensor\r\n");
+			nrf_gpio_pin_toggle(LED_GREEN_PIN);
+			k_sleep(K_MSEC(100));
 		}
-		if(i2c_flags==0)
-		{
-			uint16_t luxtemp;
-			luxtemp=bh1750_read();
-			if(luxtemp!=0)
-			{
-				sensor_flags=1;
-				i2c_flags=2;				
-				printk("\n\rUse Sensor is BH1750\r\n");	
-				k_sleep(K_MSEC(20));				 
-			}
-		}	
-		if(i2c_flags==0)
-		{
-			printf("No I2C device detected\r\n");
-		}
-		I2C_GPIO_MODE_ANALOG();	
+		return 1;
 	}
-	else if(sys.mod==2)
-	{
-		gpio_pin_set(gpio_dev, CONFIG_Power_5v_Pin, 0);
-		k_sleep(K_MSEC(500));
-		I2C_GPIO_MODE_Config();
-		if(waitbusy(2)<999)
-		{	
-			mode2_flag=1;	
-			printk("Use Sensor is LIDAR_Lite_v3HP\r\n");
-			k_sleep(K_MSEC(20));
-		}			
-		I2C_GPIO_MODE_ANALOG();
-         
-		if(mode2_flag==0)
-		{
-			if(check_ult_connect()==1)
-			{
-				mode2_flag=2;
-			}	
-				else
-				{	
-					printf("No distance measurement device detected\r\n");	
-					k_sleep(K_MSEC(20));					
-				}					
-		}	
-		gpio_pin_set(gpio_dev, CONFIG_Power_5v_Pin, 1);	
-	}
-	else if(sys.mod==5)
-	{
-		gpio_pin_set(gpio_dev, CONFIG_Power_5v_Pin, 0);
-		WEIGHT_SCK_Init();
-		WEIGHT_DOUT_Init();
-		Get_Maopi();
-		k_sleep(K_MSEC(500));
-		Get_Maopi();	
-		WEIGHT_SCK_DeInit();
-		WEIGHT_DOUT_DeInit();	
-		gpio_pin_set(gpio_dev, CONFIG_Power_5v_Pin, 1);							
-		printk("\n\rUse Sensor is HX711\r\n");	
-		k_sleep(K_MSEC(20)); 
-	}
-	else if(sys.mod==9)
-	{
-		TMP117_I2C_GPIO_MODE_Config();
-		get_tmp117_temp();		 
-		if(tmp117_connect_status==1)
-		{
-			printk("\n\rUse Sensor is TMP117\r\n");	
-			k_sleep(K_MSEC(20));		
-		}			
-	}	
+	printk("No sensor detected\r\n");
 	return 0;
 }
 
@@ -348,7 +270,7 @@ int user_tcp_event(void)
 	        sensor.data_len);
 	  sprintf(record_log+strlen(record_log), "IP address %s, port number %d\n",
 	        user.add,
-	        user.add_port);			
+	        user.add_port);
 	}
 
 	err = send(client_fd, sensor.data, sensor.data_len, 0);
@@ -676,8 +598,6 @@ void User_Init(void)
     sys.mod=1;
     sys.tdc = 1200;
     sys.inmod = 0;
-	sys.inmod_pa4 = 0;
-	sys.inmod_pa8 = 0;
     sys.protocol = UDP_PRO;
     sys.gnss_timer = 60;
 	sys.catm1mode=1;
@@ -814,14 +734,10 @@ void rxPayLoadDeal(char* payload)
 			}
 			break;			
 		case 0x06:
-			if(dataCom_len == 4)
+			if(dataCom_len == 4 && (dataCom[3]<=3))
 			{
-				sys.inmod = dataCom[1];
-				sys.inmod_pa4 = dataCom[2];
-				sys.inmod_pa8 = dataCom[3];
+				sys.inmod = dataCom[3];
 				EX_GPIO_Init(sys.inmod);
-				EX_GPIO_Init_pa4(sys.inmod_pa4);
-				EX_GPIO_Init_pa8(sys.inmod_pa8);
 			}	
 			break;
 		case 0x07:
@@ -870,7 +786,7 @@ void rxPayLoadDeal(char* payload)
 				}
 			}
 			break;	
-/* 		case 0x15:
+		case 0x15:
 			if(dataCom_len == 2)
 			{
 			 uint8_t aa;
@@ -880,32 +796,14 @@ void rxPayLoadDeal(char* payload)
 		      sys.retransmission_flag=aa;
 			 }
 			}
-			break;	 */							
+			break;								
 		case 0x0B:
 			if(dataCom_len == 5)
 			{
-				sensor.exit_count=( dataCom[1]<<24 |dataCom[2]<<16 |dataCom[3]<<8 | dataCom[4] );
+				sensor.count=( dataCom[1]<<24 |dataCom[2]<<16 |dataCom[3]<<8 | dataCom[4] );
 			}
 			break;
-		case 0x0C:
-			if(dataCom_len == 5)
-			{
-				sensor.exit_count_pa4=( dataCom[1]<<24 |dataCom[2]<<16 |dataCom[3]<<8 | dataCom[4] );
-			}
-			break;	
-		case 0x0D:
-			if(dataCom_len == 5)
-			{
-				sensor.exit_count_pa8=( dataCom[1]<<24 |dataCom[2]<<16 |dataCom[3]<<8 | dataCom[4] );
-			}
-			break;	
-		case 0x0F:
-			if(dataCom_len == 2)
-			{
-				sensor.count_mode=dataCom[1];	
-			}
-			break;					
-/* 		case 0x31:
+		case 0x31:
 					if( dataCom_len == 9 )
 					{
 							uint32_t value;
@@ -930,7 +828,7 @@ void rxPayLoadDeal(char* payload)
 	                  write_address=FLASH_SENSOR_DATA_START_ADDR;
 	                  rsp_send("Clear all stored sensor data...\r");					
 					}
-					break; */	
+					break;	
 		default:
 			rsp_send("Downstream parameter error\n");
 			break;
