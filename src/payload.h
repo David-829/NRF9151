@@ -5,16 +5,22 @@
 #include <stdio.h>
 #include "stdlib.h"
 #include "stdbool.h"
-
+#include "EPD/Display_EPD_W21_spi.h"
+#include "EPD/Display_EPD_W21.h"
+#include "EPD/Ap_29demo.h"	
+#include "GUI/GUI_Paint.h"
+#include "Fonts/fonts.h"
 #define CONFIG_DX_BT24_RST_PIN  7
-#define CONFIG_DX_BT24_KEY_PIN  4 
-#define CONFIG_DX_BT24_LINK_PIN 1 
-#define CONFIG_DX_BT24_WORK_PIN 0 
+//#define CONFIG_DX_BT24_KEY_PIN  4 
+#define CONFIG_DX_BT24_LINK_PIN 0 
+//#define CONFIG_DX_BT24_WORK_PIN 0 
 #define CONFIG_Power_5v_Pin     24
+#define buzzer_Pin     16
+#define CONFIG_Interrupt_Pin    11
 
-#define LED_RED_PIN    19
-#define LED_GREEN_PIN  17
-#define LED_BLUE_PIN   18
+#define LED_RED_PIN    13
+#define LED_GREEN_PIN  12
+#define LED_BLUE_PIN   20
 
 #define CONFIG_USERKEY_PIN   8
 

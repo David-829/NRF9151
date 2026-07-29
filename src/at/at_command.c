@@ -51,7 +51,7 @@ ATEerror_t ATInsPro(char* atdata)
 {
 	uint8_t i = 0;
 	rtrim(atdata);
-	space_fun(atdata);
+	//space_fun(atdata);
 	if(strcmp(atdata,AT) == 0)
 		return AT_OK;
 	else if(strcmp(atdata,AT"?") == 0)
@@ -674,6 +674,9 @@ ATEerror_t at_sleep_run(const char *param)
 	k_work_cancel_delayable(&alarm_detecite_work);
     k_work_cancel_delayable(&ble_sleep_work);
 	ndir_off();
+	display_status(2,0,0,0,0,0,0,0);
+	k_sleep(K_MSEC(100));
+	EPD_GPIO_DeInit();
 	ble_sleep_flags=1;
 	k_sleep(K_MSEC(500));				
 	printk("AT+PWRM2\n");
@@ -885,7 +888,7 @@ ATEerror_t at_PLDTA_set(const char *param)
 	
 		if(sleep_status==1)
 		{
-			status=read_data_on_flash_buff_last_sets_data(address,num);
+			status=read_data_on_flash_buff_last_sets_data(0,address,num);
 		}
 		else
 		{
@@ -903,7 +906,7 @@ ATEerror_t at_PLDTA_set(const char *param)
 	        {
 			 k_work_cancel_delayable(&data_transmission_work);		
 			}
-			status=read_data_on_flash_buff_last_sets_data(address,num);;
+			status=read_data_on_flash_buff_last_sets_data(0,address,num);;
 	    }
 		
 	if(status==1)
@@ -1096,12 +1099,10 @@ ATEerror_t at_calmode_set(const char *param)
 		return AT_PARAM_ERROR;
 	}
 	abc_Calibration = tem;
-	uart_IoInit(1);
 	ndir_on();
 	k_sleep(K_MSEC(50));							
-	swtich_ABC_cal();
-	ndir_off(); 
-	uart_IoInit(0);															
+	iic_swtich_ABC_cal();
+	ndir_off(); 														
 	if(abc_Calibration==0)
 	{
 	  k_timer_stop(&CalabcTimer);
@@ -1141,12 +1142,10 @@ ATEerror_t at_calcommand_set(const char *param)
 
 	if(status<5)
 	{
-		uart_IoInit(1);
 	    ndir_on();
 	    k_sleep(K_MSEC(50));							
-		value=calibration_mode(status,ppm_co2);
+		value=iic_calibration_mode(status,ppm_co2);
 		ndir_off(); 
-		uart_IoInit(0);	
 		if(((status==0)&&((value&0x04)==0x04))||
 		   ((status==1)&&((value&0x08)==0x08))||
 		   ((status==2)&&((value&0x10)==0x10))||
@@ -1337,7 +1336,6 @@ ATEerror_t at_upgrade_set(const char *param)
 		k_timer_stop(&OnCheckBLE_timer);	
 		k_timer_stop(&Ondebug_timer);	
 		k_work_cancel_delayable(&ble_sleep_work);
-
 		k_work_cancel_delayable(&gps_work);
 		k_work_cancel_delayable(&data_transmission_work);
 		k_work_cancel_delayable(&find_timestamp1_on_flash_work);	

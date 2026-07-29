@@ -12,8 +12,8 @@
 #define MQTT_PRO  0x03
 #define TCP_PRO   0x04
 
-#define firmware_title      "AQS01-F"
-#define AT_VERSION_STRING 	"v1.0.8"
+#define firmware_title      "CO2-FE"
+#define AT_VERSION_STRING 	"v1.0.0"
 #define product_id 			0x01
 
 typedef enum
@@ -126,4 +126,6 @@ int socket_connect(void);
 int user_udp_event(void);
 int user_tcp_event(void);
 int user_mqtt_event(void);
+void display_status(uint8_t status,uint16_t co2,int16_t tmp,uint16_t hum,uint16_t press,int16_t rssi,uint16_t bat,uint8_t nosleep);
+void display_freq(char *str1,char *str2);
 #endif

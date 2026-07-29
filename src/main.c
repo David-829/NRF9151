@@ -96,10 +96,10 @@ K_SEM_DEFINE(lte_connected_sem, 0, 1);
 K_SEM_DEFINE(modem_shutdown_sem, 0, 1);
 K_SEM_DEFINE(modem_gps_get_sem, 0, 1);
 LOG_MODULE_REGISTER(slm, CONFIG_SLM_LOG_LEVEL);
+__IO bool first_co2_read_flags=0;
 __IO bool backcal_flags=0;
 __IO bool sleepcal_flags=0;
 __IO bool ble_sleep_flags=0;
-extern bool is_sht41_sensor;
 uint8_t press_button_times=0;//Press the button times in a row fast
 static uint8_t bsp_sensor_data[16];
 uint32_t timestamp1,timestamp2;
@@ -111,7 +111,7 @@ static void Reply_to_retrieval_request(SENSOR* Sensor);
 #define SLM_WQ_PRIORITY		K_LOWEST_APPLICATION_THREAD_PRIO
 static K_THREAD_STACK_DEFINE(slm_wq_stack_area, SLM_WQ_STACK_SIZE);
 
-static const struct device *gpio_dev = DEVICE_DT_GET(DT_NODELABEL(gpio0));
+
 #if POWER_PIN_IS_ENABLED
 static struct gpio_callback gpio_cb;
 #else
@@ -216,6 +216,7 @@ static void Querysignal_fn(struct k_work *work)
 	else
 		printk("Signal Strength:%d,%d ",peram1,peram2);	
 
+	display_freq(peram1,peram2);		
 	err = slm_util_at_scanf("AT+CGATT?", "+CGATT: %d", &peram1);
 	if (err <= 0) {
 		printk("Failed to query the attached network\r\n");
@@ -391,12 +392,6 @@ static int GPIO_BLE_STATUS_Ioinit(void)
    err = gpio_pin_configure(gpio_dev, CONFIG_DX_BT24_LINK_PIN, GPIO_INPUT);
 	if (err) {
 		LOG_ERR("Failed to configure GPIO pin P0.%d. (%d)", CONFIG_DX_BT24_LINK_PIN, err);
-		return err;
-	}
-
-	err = gpio_pin_configure(gpio_dev, CONFIG_DX_BT24_WORK_PIN, GPIO_INPUT);
-	if (err) {
-		LOG_ERR("Failed to configure GPIO pin P0.%d. (%d)", CONFIG_DX_BT24_WORK_PIN, err);
 		return err;
 	}
 
@@ -692,7 +687,7 @@ static void user_key_work_fn(struct k_work *work)
 			{
 			  press_button_times=0;	
 			  user_key_duration=0;
-
+			  shut_flag=1;
               gpio_pin_set(gpio_dev, CONFIG_DX_BT24_RST_PIN, 0);
 	          k_sleep(K_MSEC(200));
               gpio_pin_set(gpio_dev, CONFIG_DX_BT24_RST_PIN, 1);
@@ -737,6 +732,9 @@ static void user_key_work_fn(struct k_work *work)
 			  gpio_pin_set(gpio_dev, LED_RED_PIN, 1);
 			  k_timer_start(&PressButtonTimesLedTimer, K_SECONDS(5), K_SECONDS(5));	
 			  ndir_off();
+			  display_status(2,0,0,0,0,0,0,0);
+			  k_sleep(K_MSEC(100));
+			  EPD_GPIO_DeInit();
 			  printk("Enter the shutdown module\n");
 			  sleepcal_flags=0;
 			  err = slm_util_at_printf("AT#XSLEEP=2");
@@ -1017,8 +1015,9 @@ int lte_auto_connect(void)
 
 	  ret = slm_util_at_scanf("AT+CIMI", "%s", &nb.imsi);
 	  if (ret <= 0) {
-	      printk("Failed to read IMSI number\r\n");	
-		  sprintf(record_log+strlen(record_log), "Failed to read IMSI number\r\n");	
+	      printk("Failed to read IMSI number\r\n");
+		  sprintf(record_log+strlen(record_log), "Failed to read IMSI number\r\n");			  
+		  nb.lte_connect=invalid;		
 	  }
 	  else{	
 	   if(strstr((char*)nb.imsi,"ERROR") == NULL)
@@ -1044,7 +1043,7 @@ int lte_auto_connect(void)
 	  slm_util_at_printf("AT+COPS=1,2,\"%s\"", user.operator_code);
 	}	
 #endif /* CONFIG_SLM_AUTO_CONNECT */
-
+	display_status(0,0,0,0,0,0,0,0);
     nb.uplink_flag = search;
 	return err;
 }
@@ -1215,22 +1214,21 @@ static void sleepcal_work_fn(struct k_work *work)
 		k_timer_init(&PressButtonTimesLedTimer, OnPressButtonTimesLedEvent, NULL);
 		gpio_pin_set(gpio_dev, LED_BLUE_PIN, 1);
 		k_timer_start(&PressButtonTimesLedTimer, K_SECONDS(5), K_SECONDS(5));					
-		uart_IoInit(1);
         ndir_on();
 		k_sleep(K_MSEC(50));			
-		swtich_ABC_cal();
+		iic_swtich_ABC_cal();
 		k_sleep(K_MSEC(50));
-		Init_measurement_mode();
+		iic_Init_measurement_mode();
 		k_sleep(K_MSEC(50));
 					
 		if(abc_Calibration==1)
 		{
-			calibration_mode(3,0);
+			iic_calibration_mode(3,0);
 		}
-		ndir_off();
-		uart_IoInit(0);											
+		ndir_off();										
 		backcal_flags=0;
 		sleepcal_flags=1;
+		display_status(3,0,0,0,0,0,0,0);
 	}
 				
 }
@@ -1309,6 +1307,7 @@ static void find_timestamp1_on_flash_work_fn(struct k_work *work)
 
 static uint8_t data_transmission_work_fn(struct k_work *work)
 {
+  shut_flag=1;
   slm_indicate();
   k_sleep(K_MSEC(100));
   indicate_stop();
@@ -1335,7 +1334,7 @@ static uint8_t data_transmission_work_fn(struct k_work *work)
 
   if(ble_sleep_flags==1)
  {	
-    if((gpio_pin_get(gpio_dev,CONFIG_DX_BT24_LINK_PIN)==1)||(gpio_pin_get(gpio_dev,CONFIG_DX_BT24_WORK_PIN)==1))
+    if(gpio_pin_get(gpio_dev,CONFIG_DX_BT24_LINK_PIN)==1)
    {
      k_sleep(K_MSEC(500));			
 	 printk("AT+PWRM2\n");
@@ -1402,7 +1401,8 @@ static uint8_t data_transmission_work_fn(struct k_work *work)
 	}
     packet_record_timestamp=sensor.time_stamp;	
 	write_log_address=find_serial_log_addr(write_log_address);
-	write_log_address=store_serial_log_data(write_log_address,record_log); 	
+	write_log_address=store_serial_log_data(write_log_address,record_log); 
+	shut_flag=0; 	
 	if(sys.downlink_debug==0)
 	{
 	modem_entersleep();
@@ -1509,6 +1509,7 @@ uint8_t user_key_transmission(void)
     packet_record_timestamp=sensor.time_stamp;  
 	write_log_address=find_serial_log_addr(write_log_address);
 	write_log_address=store_serial_log_data(write_log_address,record_log); 		
+	shut_flag=0;
 	if(sys.downlink_debug==0)
 	{
 	modem_entersleep();
@@ -1865,7 +1866,7 @@ static void lte_handler(const struct lte_lc_evt *const evt)
 
 void product_information_print(void)
 {
-	printk("Dragino AQS01-F Device\r\n"
+	printk("Dragino CO2-FE Device\r\n"
 										"Image Version: "AT_VERSION_STRING "\r\n"
 										"NB-IoT Stack : "nbiot_stack	 "\r\n"
 	                  "Protocol in Used: ");
@@ -2001,8 +2002,9 @@ int main(void)
     
     if(nb.lte_connect==success&&sleep_status==0)
    {
-	 k_work_cancel_delayable(&Querysignal_work);		
-     NBTASK();
+	first_co2_read_flags=1;
+	k_work_cancel_delayable(&Querysignal_work);		
+	NBTASK();
 	
 	if(sys.gps_flag==1)
 	{	
@@ -2023,16 +2025,14 @@ int main(void)
 	  write_log_address=find_serial_log_addr(write_log_address);
 	  write_log_address=store_serial_log_data(write_log_address,record_log); 	
     }
-	if(first_init_time==0)
+	if((first_init_time==0)&&(first_co2_read_flags==1))
 	{	
 		uint8_t cmpnum=0;
-		uart_setting();
-		uart_IoInit(1);
 		ndir_on();
 		k_sleep(K_MSEC(50));			
-	    swtich_ABC_cal();
+	    iic_swtich_ABC_cal();
 		k_sleep(K_MSEC(50));
-		Init_measurement_mode();
+		iic_Init_measurement_mode();
 		k_sleep(K_MSEC(50));
 
 		for(uint8_t uuu=0;uuu<28;uuu++)
@@ -2043,10 +2043,10 @@ int main(void)
 		
 		if((abc_Calibration==1)&&(cmpnum>=26))
 		{
-			calibration_mode(3,0);
+			iic_calibration_mode(3,0);
 		}
 		ndir_off();
-		uart_IoInit(0);		
+		first_co2_read_flags=0;		
 		first_init_time=1;
 	}
     if(abc_Calibration==1)

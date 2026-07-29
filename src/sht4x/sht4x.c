@@ -8,6 +8,46 @@ static float gxht30_temp_record=10;
 static uint8_t communication_buffer[6] = {0};
 static uint8_t _i2c_address;
 
+uint8_t SHT40_I2C_Write_Len(uint8_t addr,uint8_t reg,uint8_t len,const uint8_t *buf)
+{
+    uint8_t i;
+    TMP117_I2C_Start();
+     TMP117_I2C_SendByte((addr<<1)|0); 
+    if(TMP117_I2C_WaitAck())          
+    {
+        TMP117_I2C_Stop();
+        return 1;
+    }          
+    for(i=0;i<len;i++)
+    {
+         TMP117_I2C_SendByte(buf[i]); 
+        if(TMP117_I2C_WaitAck())      
+        {
+            TMP117_I2C_Stop();
+            return 1;
+        }
+    }
+    TMP117_I2C_Stop();
+    return 0;
+} 
+
+uint8_t SHT40_I2C_Read_Len(uint8_t addr,uint8_t reg,uint8_t len,uint8_t *buf)
+{             		
+	  TMP117_I2C_Start();                
+     TMP117_I2C_SendByte((addr<<1)|1); 
+    TMP117_I2C_WaitAck();
+				
+    while(len)
+    {
+        if(len==1)*buf=TMP117_I2C_ReadByte(0);
+		else *buf=TMP117_I2C_ReadByte(1);		
+		len--;
+		buf++;  
+    }
+    TMP117_I2C_Stop();                 
+    return 0;      
+}
+
 void sht4x_get_data(sht4x_data_t *sht4x_data)
 {
 	uint8_t error;
@@ -189,7 +229,7 @@ uint16_t sensirion_i2c_add_command8_to_buffer(uint8_t* buffer, uint16_t offset,u
 
 int16_t sensirion_i2c_write_data(uint8_t address, const uint8_t* data,uint16_t data_length) 
 {
-    return TMP117_I2C_Write_Len(address,0,data_length,data);
+    return SHT40_I2C_Write_Len(address,0,data_length,data);
 }
 
 int16_t sensirion_i2c_read_data_inplace(uint8_t address, uint8_t* buffer,uint16_t expected_data_length) 
@@ -203,7 +243,7 @@ int16_t sensirion_i2c_read_data_inplace(uint8_t address, uint8_t* buffer,uint16_
         return BYTE_NUM_ERROR;
     }
 
-		error = TMP117_I2C_Read_Len(address,0,size,buffer);
+		error = SHT40_I2C_Read_Len(address,0,size,buffer);
     if (error) {
         return error;
     }

@@ -71,7 +71,13 @@ uint8_t TMP117_I2C_Write_Len(uint8_t addr,uint8_t reg,uint8_t len,const uint8_t 
     {
         TMP117_I2C_Stop();
         return 1;
-    }          
+    }       
+     TMP117_I2C_SendByte(reg);        
+     if(TMP117_I2C_WaitAck())      
+     {
+       TMP117_I2C_Stop();
+       return 1;
+     } 	   
     for(i=0;i<len;i++)
     {
          TMP117_I2C_SendByte(buf[i]); 
@@ -86,7 +92,18 @@ uint8_t TMP117_I2C_Write_Len(uint8_t addr,uint8_t reg,uint8_t len,const uint8_t 
 } 
 
 uint8_t TMP117_I2C_Read_Len(uint8_t addr,uint8_t reg,uint8_t len,uint8_t *buf)
-{             		
+{  
+	  TMP117_I2C_Start();                
+     TMP117_I2C_SendByte((addr<<1)|0); 
+        if(TMP117_I2C_WaitAck())      
+        {
+            TMP117_I2C_Stop();
+            return 1;
+        }  
+
+     TMP117_I2C_SendByte(reg);         
+    TMP117_I2C_WaitAck(); 
+
 	  TMP117_I2C_Start();                
      TMP117_I2C_SendByte((addr<<1)|1); 
     TMP117_I2C_WaitAck();
@@ -201,6 +218,11 @@ uint8_t TMP117_I2C_ReadByte(unsigned char ack)
 {
 	uint8_t i;
 	uint8_t value;
+	for(uint8_t kk=0;kk<10;kk++)
+	{
+		TMP117_I2C_Delay();
+	}		
+
   TMP117_I2C_SDA_IN();
 	value = 0;
 	for (i = 0; i < 8; i++)

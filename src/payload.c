@@ -4,101 +4,56 @@
 #include "I2C_A/I2C_A.h"
 #include "sht4x/sht4x.h"
 #include "ndir/ndir.h"
-#include "bme280/bme280.h"
+#include "spa06/spa06.h"
 #include "nbInit/nbInit.h"
 #include <modem/modem_battery.h>
 #include "timer.h"
 
 static char sensor_data[CONFIG_DATA_UPLOAD_SIZE_BYTES]={0};
 SENSOR sensor ={.data=sensor_data};
-extern bool is_sht41_sensor;
 static float record_temp=0.0,record_hum=0.0,record_press=0.0;
+static int16_t temp_tmp=0;
+static uint16_t hum_tmp=0;		
+static uint16_t press_temp;
+static uint16_t co2_temp=0;
 extern bool bme280_templs,bme280_temphs,co2_templs,co2_temphs;
 void collect_data(SENSOR* Sensor)
 {	
 	modem_battery_voltage_get(&Sensor->bat_mv);
 	printk("Bat:%d mv\n",Sensor->bat_mv);	
 
+	TMP117_I2C_GPIO_MODE_Config();	
+	sht4x_data_t get_sht4x_data;
+	sht4x_get_data(&get_sht4x_data);				
+	Sensor->temperature=get_sht4x_data.temp_sht;
+	Sensor->humidity=get_sht4x_data.hum_sht;	
+	temp_tmp=get_sht4x_data.temp_sht*10;
+	hum_tmp=get_sht4x_data.hum_sht*10;
+	
+	spl07_003_start_temperature();
+	k_sleep(K_MSEC(70));
+	spl07_003_get_raw_temp();
+	spl07_003_start_pressure();
+	k_sleep(K_MSEC(70));
+	spl07_003_get_raw_pressure();
+	spl07_003_get_temperature();
+	Sensor->pressure=spl07_003_get_pressure();
+	press_temp=Sensor->pressure;	
 
-	bme280_reading_data data;
-	BME280_readdate(&data,1,1,1);
-	if((data.temperature>=-40.0)&&(data.temperature<=85.0)&&(data.humidity<=100.0)&&(data.pressure>=300.0)&&(data.pressure<=1100.0))
+	co2_temp=iic_co2_sensor_send(Sensor->pressure);
+	if(co2_temp>=10000)
 	{
-		Sensor->temperature=data.temperature;
-		Sensor->humidity=data.humidity;
-		Sensor->pressure=data.pressure;
-        record_temp=data.temperature;
-        record_hum=data.humidity;
-        record_press=data.pressure;
+		k_sleep(K_MSEC(1000));
+		co2_temp=iic_co2_sensor_send(Sensor->pressure);
 	}
-    else
-	{
-		k_sleep(K_MSEC(50));
-		BME280_readdate(&data,1,1,1);
-		if((data.temperature>=-40.0)&&(data.temperature<=85.0))
-		{
-			Sensor->temperature=data.temperature;
-			record_temp=data.temperature;			
-		}
-        else
-		{
-			Sensor->temperature=record_temp;
-		}
-		
-		if(data.humidity<=100.0)
-		{
-			Sensor->humidity=data.humidity;
-			record_hum=data.humidity;
-		}
-		else
-		{
-			Sensor->humidity=record_hum;
-		}
-		
-		if((data.pressure>=300.0)&&(data.pressure<=1100.0))
-		{
-			Sensor->pressure=data.pressure;
-            record_press=data.pressure;		
-		}
-        else
-		{
-			Sensor->pressure=record_press;
-		}		
-	}
-
-	uint16_t co2_temp=0;
-	co2_temp=co2_sensor_send(data.pressure);
-	if(co2_temp<=10000)
-	{
-		Sensor->co2=co2_temp;
-	}
-	else
-	{
-		Sensor->co2=co2_sensor_send(data.pressure);
-	}
-
-	if(is_sht41_sensor==1)
-	{
-		sht4x_data_t get_sht4x_data;
-		sht4x_get_data(&get_sht4x_data);				
-		Sensor->temperature=get_sht4x_data.temp_sht;
-		Sensor->humidity=get_sht4x_data.hum_sht;			
-	}
-	if(is_sht41_sensor==1)
-	{
-		printk("temperature: %.2f, humidity: %.1f, pressure: %.1f, co2:%d\r\n",Sensor->temperature,Sensor->humidity,Sensor->pressure,Sensor->co2);
-	}
-	else
-	{
-		printk("temperature: %.1f, humidity: %.1f, pressure: %.1f, co2:%d\r\n",data.temperature,data.humidity,Sensor->pressure,Sensor->co2);
-	}
+	Sensor->co2=co2_temp;
+	printk("temperature: %.2f, humidity: %.1f, pressure: %.2f, co2:%d\r\n",Sensor->temperature,Sensor->humidity,Sensor->pressure,Sensor->co2);
 }
 
 void txPayLoadDeal(SENSOR* Sensor)
 {	
 	memset(Sensor->data,0,sizeof((char*)Sensor->data));
     Sensor->data_len = 0;
-
 
 	struct tm localtime;
 	SysTimeLocalTime( sensor.time_stamp, &localtime ); 	
@@ -110,6 +65,7 @@ void txPayLoadDeal(SENSOR* Sensor)
 	sensor.gps_minute,sensor.gps_seconds);      
     
     Sensor->data_len = strlen(Sensor->data);
+	display_status(1,co2_temp,temp_tmp,hum_tmp,press_temp,nb.singal,Sensor->bat_mv,0);	
 }
 
 void downilnk_check_data(SENSOR* Sensor)

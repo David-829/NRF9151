@@ -43,7 +43,7 @@
 #define PDTA       "+PDTA"
 #define PLDTA      "+PLDTA"
 #define CLRDTA     "+CLRDTA"
-#define CLOCKLOG  "+CLOCKLOG"
+
 #define UDPMOD    "+UDPMOD"
 #define SFNT      "+SFNT"
 #define REDPT        "+REDPT"

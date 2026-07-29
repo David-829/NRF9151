@@ -12,6 +12,8 @@ const struct device *flash_dev = USER_PARTITION_DEVICE;
 extern char record_log[512];
 __IO uint32_t data_on_add =0;
 __IO uint32_t data32 = 0;
+extern uint16_t ppm_group[25];
+extern uint8_t ppm_lens;
 char printf_buff[120]={"\0"};	
 
 void init_flash_devices(void)
@@ -217,7 +219,7 @@ uint8_t read_data_on_flash_buff(uint16_t address_start,uint16_t address_end)
 	return 1;
 }
 
-uint8_t read_data_on_flash_buff_last_sets_data(uint32_t address_start,uint16_t last_sets_data)
+uint8_t read_data_on_flash_buff_last_sets_data(uint8_t status,uint32_t address_start,uint16_t last_sets_data)
 {
 	uint8_t buff[16];
   uint32_t timestamp;
@@ -227,6 +229,7 @@ uint8_t read_data_on_flash_buff_last_sets_data(uint32_t address_start,uint16_t l
 
 	for (uint16_t j=1;j <= last_sets_data;j++)
   {
+		if(status!=1)
 		printk("%04d ",j);
 
 		for(int i=0;i<16;i++)
@@ -265,14 +268,18 @@ uint8_t read_data_on_flash_buff_last_sets_data(uint32_t address_start,uint16_t l
 		P_temp=t3/10.0;
 		
 		co2_temp=(buff[12]<<8) | buff[13];
-
-		if(ba!=0xFFFF)
+		if((ba!=0xFFFF)&&(status==1))
+		{
+			ppm_group[ppm_lens++]=co2_temp;
+		}
+		
+		if((ba!=0xFFFF)&&(status!=1))
 		{
 		   snprintf(printf_buff,120,"%d/%d/%d %02d:%02d:%02d %d temp:%.1f hum:%.1f pres:%.1f co2:%d\r",localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec,ba,T_temp,H_temp,P_temp,co2_temp);	
 		  
 		   printk("%s",printf_buff);
 		}
-		
+		if(status!=1)
 		printk("\n\r");
 		
 		for(uint8_t k=0;k<16;k++)
