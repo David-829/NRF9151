@@ -60,6 +60,8 @@ char record_log[512]={0};
 extern uint8_t pro_no_confirm;
 extern uint32_t first_record_timestamp,end_record_timestamp,record_timestamp_value,packet_record_timestamp;
 extern bool retransmission_send;
+extern int8_t SHT31tempMIN,SHT31tempMAX;
+extern uint8_t SHT31humMIN,SHT31humMAX;
 __IO uint32_t write_address;
 __IO uint32_t write_log_address;
 extern uint8_t  getsensorvalue_flag;
@@ -77,18 +79,20 @@ struct k_work_delayable user_key_work;
 struct k_work_delayable fota_upgrade_work;
 struct k_work_delayable ble_sleep_work;
 struct k_work_delayable Querysignal_work;
+struct k_work_delayable alarm_work;
 K_SEM_DEFINE(lte_connected_sem, 0, 1);
 K_SEM_DEFINE(modem_shutdown_sem, 0, 1);
 K_SEM_DEFINE(modem_gps_get_sem, 0, 1);
 LOG_MODULE_REGISTER(slm, CONFIG_SLM_LOG_LEVEL);
 __IO bool ble_sleep_flags=0;
-
+uint8_t  alarm_flags = 0;
 uint8_t press_button_times=0;//Press the button times in a row fast
 static uint8_t bsp_sensor_data[16];
 uint32_t timestamp1,timestamp2;
 __IO uint32_t find_timestamp_addr;
 uint32_t find_timestamp_addr_record;
 void read_sensor_data(uint32_t timestamp,int bat,float value1,float value2,uint8_t trrig);
+void watch_SHT(SENSOR* Sensor);
 static void Reply_to_retrieval_request(SENSOR* Sensor);
 #define SLM_WQ_STACK_SIZE	KB(4)
 #define SLM_WQ_PRIORITY		K_LOWEST_APPLICATION_THREAD_PRIO
@@ -115,6 +119,7 @@ static void Ext_interrupt_work_fn(struct k_work *work);
 static void fota_upgrade_work_fn(struct k_work *work);
 static void ble_sleep_work_fn(struct k_work *work);
 static void Querysignal_fn(struct k_work *work);
+static void alarm_work_fn(struct k_work *work);
 void modem_entersleep(void);
 static void user_pin_wakeup(void);
 static void user_key_work_fn(struct k_work *work);
@@ -127,6 +132,7 @@ static void OnPressButtonTimeoutEvent(void);
 static void OnWDT_TimeoutEvent(void);
 static void OnRetestnetwork_TimeoutEvent(void);
 void Ondebug_TimeoutEvent(void);
+void lte_connect_Event(void);
 void StartRetrieval(void);
 NRF_MODEM_LIB_ON_INIT(lwm2m_init_hook, on_modem_lib_init, NULL);
 NRF_MODEM_LIB_ON_DFU_RES(main_dfu_hook, on_modem_dfu_res, NULL);
@@ -196,9 +202,22 @@ static void Querysignal_fn(struct k_work *work)
 		printk("Failed to query the attached network\r\n");
 	}
 	else
-		printk("Connect status:%d\r\n",peram1);	
-				
-	k_work_schedule(&Querysignal_work, K_SECONDS(10));			
+		printk("Connect status:%d\r\n",peram1);				
+	k_work_schedule(&Querysignal_work, K_SECONDS(10));		
+	
+	if(peram1==1)
+	{
+		lte_connect_Event();
+	}	
+}
+
+static void alarm_work_fn(struct k_work *work)
+{		
+	if(sys.atdc!=0)
+	{
+		watch_SHT(&sensor);
+		k_work_schedule(&alarm_work, K_SECONDS(sys.atdc*60));
+	}			
 }
 
 void StartRetrieval(void)
@@ -206,6 +225,12 @@ void StartRetrieval(void)
     /* send everytime timer elapses */
 	k_timer_init(&RetrievalTimer, OnRetrievalTimeoutEvent, NULL);
 	OnRetrievalTimeoutEvent();
+}
+
+void lte_connect_Event(void)
+{
+	k_sem_give(&lte_connected_sem);
+	nb.lte_connect=success;
 }
 
 static void wdt_event_handler(nrf_wdt_event_t event_type, uint32_t requests, void *p_context)
@@ -484,6 +509,58 @@ static int configure_gpio(gpio_pin_t pin, gpio_flags_t flags)
 }
 #endif
 
+void watch_SHT(SENSOR* Sensor)
+{
+	sht31Data(&Sensor->temSHT,&Sensor->humSHT);  
+	if(((SHT31humMIN!=SHT31humMAX)||(SHT31tempMIN!=SHT31tempMAX))&&(sensor_flags==1))
+	{
+		if((SHT31humMIN!=0)&&(SHT31humMAX!=0))
+		{
+			if(sensor.humSHT<=SHT31humMIN)
+			{
+				alarm_flags=1;	
+			}
+			else if(sensor.humSHT>=SHT31humMAX)
+			{
+				alarm_flags=1;	
+			}
+		}
+		else if((SHT31humMIN!=0)&&(SHT31humMAX==0)&&(sensor.humSHT<=SHT31humMIN))
+		{
+			  alarm_flags=1;
+		}
+		else if((SHT31humMAX!=0)&&(SHT31humMIN==0)&&(sensor.humSHT>=SHT31humMAX))
+		{
+			  alarm_flags=1;
+		}	
+
+		if((SHT31tempMIN!=0)&&(SHT31tempMAX!=0))
+		{
+			if(sensor.temSHT <=SHT31tempMIN)
+			{
+				alarm_flags=1;	
+			}
+			else if(sensor.temSHT >=SHT31tempMAX)
+			{
+				alarm_flags=1;	
+			}
+		}
+		else if((SHT31tempMIN!=0)&&(SHT31tempMAX==0)&&(sensor.temSHT <=SHT31tempMIN))
+		{
+			  alarm_flags=1;
+		}
+		else if((SHT31tempMAX!=0)&&(SHT31tempMIN==0)&&(sensor.temSHT >=SHT31tempMAX))
+		{
+			  alarm_flags=1;
+		}			
+	}
+	
+	if(alarm_flags==1 && nb.uplink_flag == no_status)
+	{
+		user_key_transmission();
+	}		
+}
+
 static int init_gpios(void)
 {
 	if (!device_is_ready(gpio_dev)) {
@@ -732,6 +809,7 @@ static void user_key_work_fn(struct k_work *work)
 			  k_work_cancel_delayable(&find_timestamp1_on_flash_work);
 			  k_work_cancel_delayable(&Reset_work);
               k_work_cancel_delayable(&ble_sleep_work);
+		      k_work_cancel_delayable(&alarm_work);
 	          ble_sleep_flags=1;
 	          k_sleep(K_MSEC(500));				
 	          printk("AT+PWRM2\n");
@@ -1332,6 +1410,7 @@ static uint8_t data_transmission_work_fn(struct k_work *work)
 	{
       k_work_schedule(&Reset_work,K_NO_WAIT);
 	}
+	alarm_flags=0;	
 	return 0;	
 }
 
@@ -1361,12 +1440,14 @@ uint8_t user_key_transmission(void)
     }
   }
   collect_data(&sensor);
- if(sys.exit_flag==1)
+ if(sys.exit_flag==1 ||alarm_flags==1)
  {
   read_sensor_data(sysTimeCurrent.Seconds,sensor.bat_mv,sensor.temSHT*10,sensor.humSHT*10,sys.exit_flag);	
   write_address=find_addr(write_address);
   write_address=store_sensor_data(write_address,bsp_sensor_data);   
  }
+   if(getsensorvalue_flag==0)
+  {  
    if(sensor.time_stamp!=0 && retransmission_send==1)
   {						 
     end_record_timestamp=sensor.time_stamp;		
@@ -1396,8 +1477,6 @@ uint8_t user_key_transmission(void)
 	return 1;
   }
 
-  if(getsensorvalue_flag==0)
-  {
 	sprintf(record_log+strlen(record_log), "*****Upload start:%d*****\r\n",sys.uplink_count);
     printk("*****Upload start:%d*****\r\n",sys.uplink_count++);	 	
 	
@@ -1434,6 +1513,7 @@ uint8_t user_key_transmission(void)
 	 EX_GPIO_Init(sys.inmod);
 	 sys.exit_flag=0;
 	}
+	alarm_flags=0;
 	return 0;
 }
 
@@ -1710,6 +1790,7 @@ static void work_init(void)
 	k_work_init_delayable(&fota_upgrade_work, fota_upgrade_work_fn);		
 	k_work_init_delayable(&ble_sleep_work, ble_sleep_work_fn);
 	k_work_init_delayable(&Querysignal_work, Querysignal_fn);	
+	k_work_init_delayable(&alarm_work, alarm_work_fn);		
     k_timer_init(&ReleaseTimer, ReleaseTimeoutEvent, NULL);
     k_timer_init(&RetestnetworkTimer, OnRetestnetwork_TimeoutEvent, NULL);
 }
@@ -1914,10 +1995,14 @@ int main(void)
 		k_work_schedule(&Reset_work,K_SECONDS(sys.tdc));			
     }
     
-    if(nb.lte_connect==success)
+    if(nb.lte_connect==success&&sleep_status==0)
    {
-	 k_work_cancel_delayable(&Querysignal_work);		
-     NBTASK();
+		if(sys.atdc!=0)
+		{
+			k_work_schedule(&alarm_work, K_SECONDS(sys.atdc*60));
+		}
+	k_work_cancel_delayable(&Querysignal_work);		
+	NBTASK();
 	
 	if(sys.gps_flag==1)
 	{	

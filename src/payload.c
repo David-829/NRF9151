@@ -8,6 +8,7 @@
 
 static char sensor_data[CONFIG_DATA_UPLOAD_SIZE_BYTES]={0};
 SENSOR sensor ={.data=sensor_data};
+extern uint8_t  alarm_flags;
 
 void collect_data(SENSOR* Sensor)
 {	
@@ -22,8 +23,8 @@ void txPayLoadDeal(SENSOR* Sensor)
     Sensor->data_len = 0;
 	struct tm localtime;
 	SysTimeLocalTime( sensor.time_stamp, &localtime ); 	  	
-	sprintf(Sensor->data+strlen(Sensor->data), "{\"IMEI\":\"%s\",\"IMSI\":\"%s\",\"Model\":\"%s\",\"fcnt\":\"%d\",\"signal\":\"%d\",\"bat\":%.2f,\"temperature\":%.1f,\"humidity\":%.1f,\"time\":\"%d-%d-%dT%02d:%02d:%02dZ\",\"latitude\":%f,\"longitude\":%f,\"gps_time\":\"%02u/%02u/%02u,%02u:%02u:%02u\"}\0",
-	user.deui,user.ccid,firmware_title,sys.uplink_count,nb.singal,Sensor->bat_mv/1000.0,Sensor->temSHT,Sensor->humSHT,localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec,
+	sprintf(Sensor->data+strlen(Sensor->data), "{\"IMEI\":\"%s\",\"IMSI\":\"%s\",\"Model\":\"%s\",\"fcnt\":\"%d\",\"signal\":\"%d\",\"bat\":%.2f,\"temperature\":%.1f,\"humidity\":%.1f,\"alarm\":\"%d\",\"i_flag\":\"%d\",\"time\":\"%d-%d-%dT%02d:%02d:%02dZ\",\"latitude\":%f,\"longitude\":%f,\"gps_time\":\"%02u/%02u/%02u,%02u:%02u:%02u\"}\0",
+	user.deui,user.ccid,firmware_title,sys.uplink_count,nb.singal,Sensor->bat_mv/1000.0,Sensor->temSHT,Sensor->humSHT,alarm_flags,sys.exit_flag,localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec,
 	sensor.latitude,sensor.longitude,sensor.gps_year,sensor.gps_month,sensor.gps_day,sensor.gps_hour,
 	sensor.gps_minute,sensor.gps_seconds);      
     Sensor->data_len = strlen(Sensor->data);
