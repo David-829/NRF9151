@@ -127,6 +127,7 @@ static void OnPressButtonTimeoutEvent(void);
 static void OnWDT_TimeoutEvent(void);
 static void OnRetestnetwork_TimeoutEvent(void);
 void Ondebug_TimeoutEvent(void);
+void lte_connect_Event(void);
 void StartRetrieval(void);
 NRF_MODEM_LIB_ON_INIT(lwm2m_init_hook, on_modem_lib_init, NULL);
 NRF_MODEM_LIB_ON_DFU_RES(main_dfu_hook, on_modem_dfu_res, NULL);
@@ -198,9 +199,13 @@ static void Querysignal_fn(struct k_work *work)
 		printk("Failed to query the attached network\r\n");
 	}
 	else
-		printk("Connect status:%d\r\n",peram1);	
-				
-	k_work_schedule(&Querysignal_work, K_SECONDS(10));			
+		printk("Connect status:%d\r\n",peram1);				
+	k_work_schedule(&Querysignal_work, K_SECONDS(10));		
+	
+	if(peram1==1)
+	{
+		lte_connect_Event();
+	}
 }
 
 void StartRetrieval(void)
@@ -208,6 +213,12 @@ void StartRetrieval(void)
     /* send everytime timer elapses */
 	k_timer_init(&RetrievalTimer, OnRetrievalTimeoutEvent, NULL);
 	OnRetrievalTimeoutEvent();
+}
+
+void lte_connect_Event(void)
+{
+	k_sem_give(&lte_connected_sem);
+	nb.lte_connect=success;
 }
 
 static void wdt_event_handler(nrf_wdt_event_t event_type, uint32_t requests, void *p_context)
@@ -1463,6 +1474,8 @@ uint8_t user_key_transmission(void)
   write_address=find_addr(write_address);
   write_address=store_sensor_data(write_address,bsp_sensor_data);   */ 
  }
+   if(getsensorvalue_flag==0)
+  {  
    if(sensor.time_stamp!=0 && retransmission_send==1)
   {						 
     end_record_timestamp=sensor.time_stamp;		
@@ -1492,8 +1505,6 @@ uint8_t user_key_transmission(void)
 	return 1;
   }
 
-  if(getsensorvalue_flag==0)
-  {
 	sprintf(record_log+strlen(record_log), "*****Upload start:%d*****\r\n",sys.uplink_count);
     printk("*****Upload start:%d*****\r\n",sys.uplink_count++);	 	
 	
@@ -2016,9 +2027,8 @@ int main(void)
 		}
 		k_work_schedule(&Reset_work,K_SECONDS(sys.tdc));			
     }
-	
-	
-    if(nb.lte_connect==success)
+    
+    if(nb.lte_connect==success&&sleep_status==0)
    {
 	 k_work_cancel_delayable(&Querysignal_work);		
      NBTASK();
