@@ -12,9 +12,9 @@
 #define MQTT_PRO  0x03
 #define TCP_PRO   0x04
 
-#define firmware_title      "CO2-FE"
-#define AT_VERSION_STRING 	"v1.0.0"
-#define product_id 			0x01
+#define firmware_title      "S31x-FE"
+#define AT_VERSION_STRING 	"v1.0.4"
+#define product_id 			0x00
 
 typedef enum
 {
@@ -63,6 +63,7 @@ typedef struct
 	uint8_t*		pwd;		   	 		//System password
 	uint8_t			pwd_flag;		 		//Password correct flag
 	uint8_t			fdr_flag;		 		//FDR flag
+	uint8_t  		exit_flag;		 	//System external interrupt 
 	uint8_t  		mod;				   	//mode
 	uint8_t  		inmod;			   	//Interrupt mode
 	uint32_t 		tdc;				   	//Send cycle
@@ -106,7 +107,7 @@ typedef struct
 	uint8_t  subtopic[129];
 	uint8_t  operator_code[64];	
 	uint8_t  apnusername[21];
-	uint8_t  apnpassword[21];	
+	uint8_t  apnpassword[21];
 }USER;
 
 
@@ -116,7 +117,6 @@ extern USER user;
 extern NB nb;
 
 uint8_t BSP_sensor_Init(void);
-void watch_bme280_co2(uint8_t flag1,uint8_t flag2);
 uint16_t string_touint(void);
 void new_firmware_update(void);
 void rxPayLoadDeal(char* payload);
@@ -126,6 +126,4 @@ int socket_connect(void);
 int user_udp_event(void);
 int user_tcp_event(void);
 int user_mqtt_event(void);
-void display_status(uint8_t status,uint16_t co2,int16_t tmp,uint16_t hum,uint16_t press,int16_t rssi,uint16_t bat,uint8_t nosleep);
-void display_freq(char *str1,char *str2);
 #endif

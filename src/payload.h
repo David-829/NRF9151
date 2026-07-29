@@ -18,6 +18,7 @@
 #define buzzer_Pin     16
 #define CONFIG_Interrupt_Pin    11
 
+
 #define LED_RED_PIN    13
 #define LED_GREEN_PIN  12
 #define LED_BLUE_PIN   20
@@ -26,12 +27,13 @@
 
 typedef struct
 {
+	uint8_t  	exit_state;
+	uint8_t  	exit_level;
+	uint32_t 	count;
 	uint32_t 	time_stamp;
-	float 		humidity;
-	float 		temperature;
-	float       pressure;
-	uint16_t    co2;	
-	int 	bat_mv;
+	float 		humSHT;
+	float 		temSHT;
+	int 	    bat_mv;
 	char*  		data;	
 	uint16_t  data_len;	
     double		latitude;	

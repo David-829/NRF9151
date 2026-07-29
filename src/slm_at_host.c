@@ -575,6 +575,7 @@ static size_t cmd_rx_handler(const uint8_t *buf, const size_t len)
 	static size_t at_cmd_len;
 	static uint8_t prev_character;
 	bool send = false;
+    static uint8_t  rxDATA[300]={0};
 	for (processed = 0; processed < len && send == false; processed++) {
 
 		/* Handle control characters */
@@ -645,10 +646,15 @@ static size_t cmd_rx_handler(const uint8_t *buf, const size_t len)
 
    if(nb.cert_status==0 && shut_flag==0)
    {	
+	 for(int k=0;k<=len-2;k++)
+	{
+         rxDATA[k]=buf[k];
+	}  
+
 	 if(sys.pwd_flag == 0)
 	{
-		rtrim((char*)buf);
-		if(strcmp((char*)buf,(char*)sys.pwd) == 0 && strlen((char*)buf) < 9)
+		rtrim((char*)rxDATA);
+		if(strcmp((char*)rxDATA,(char*)sys.pwd) == 0 && strlen((char*)rxDATA) < 9)
 		{
 			rsp_send("Password Correct\r\n");
 			k_work_schedule(&pword_timeout_work, K_SECONDS(300));  
@@ -661,7 +667,7 @@ static size_t cmd_rx_handler(const uint8_t *buf, const size_t len)
 	}	
 	else if(sys.pwd_flag != 0)
 	{	   
-	    ATEerror_t AT_State = ATInsPro((char*)buf);
+	    ATEerror_t AT_State = ATInsPro((char*)rxDATA);
 		
 		if(AT_State == AT_OK){
 			rsp_send("%s\r\n",ATError_description[AT_OK]);

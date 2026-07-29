@@ -26,7 +26,7 @@ void  FLASH_program(uint32_t offset, uint8_t * data, uint16_t len);
 void  FLASH_erase_devices(uint32_t offset, uint32_t size);
 
 uint8_t read_data_on_flash_buff(uint16_t address_start,uint16_t address_end);
-uint8_t read_data_on_flash_buff_last_sets_data(uint8_t status,uint32_t address_start,uint16_t last_sets_data);
+uint8_t read_data_on_flash_buff_last_sets_data(uint32_t address_start,uint16_t last_sets_data);
 
 uint32_t find_addr_first_after_systemreset(uint32_t addr);
 void  FLASH_erase_all_sensor_data_storage(uint32_t page_address);

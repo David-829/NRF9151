@@ -15,34 +15,25 @@ extern uint8_t fota_url[200];
 uint8_t firmware_ver_read_in_flash=0;
 uint8_t product_id_read_in_flash=0;
 uint8_t write_pword_in_flash_status=0;
-uint8_t abc_Calibration=0;
-uint8_t fdrrun_flags=0;
 static uint8_t  keep = 0;
 extern uint8_t  sleep_status;
-extern uint8_t compen[28];
-extern uint8_t alarm_count1,alarm_count2;
-extern bool alarm_count_flag1,alarm_count_flag2;
 extern __IO bool ble_sleep_flags;
-uint8_t Alarm_TDC;
-int8_t gtm_mode;
-int8_t bme280tempMIN,bme280tempMAX;
-uint16_t co2tempMIN,co2tempMAX;
 uint8_t  getsensorvalue_flag = 0;
 extern uint8_t user_key_transmission(void);
 extern void Ondebug_TimeoutEvent(void);
+extern void EX_GPIO_Init(uint8_t state);
 extern __IO uint32_t write_address;
+extern unsigned char BW_Image[5808];
 extern struct k_work_delayable data_transmission_work;
 extern struct k_work_delayable fota_upgrade_work;
 extern struct k_work_delayable gps_work;
 extern struct k_work_delayable ReleaseTimer;
 extern struct k_work_delayable ble_sleep_work;
 extern struct k_work_delayable Reset_work;
-extern struct k_work_delayable alarm_detecite_work;
+extern struct k_work_delayable Ext_interrupt_work;
+extern struct k_work_delayable find_timestamp1_on_flash_work;
 extern struct k_work_delayable Querysignal_work;
 extern struct k_timer RetrievalTimer;
-extern struct k_timer CalabcTimer;
-extern struct k_timer alarm_exitTimer;
-extern struct k_work_delayable find_timestamp1_on_flash_work;
 extern struct k_timer OnCheckBLE_timer;
 extern struct k_timer RetestnetworkTimer;
 extern struct k_timer Ondebug_timer;
@@ -148,11 +139,6 @@ ATEerror_t at_model_get(const char *param)
 ATEerror_t at_reset_run(const char *param)
 {
     *((uint8_t *)(0x2003F000))=0x11;
-    if((abc_Calibration==1)&&(fdrrun_flags==0))
-    {
-	  Flash_Store_Config();
-      k_sleep(K_MSEC(100));		
-    }  
     k_sleep(K_MSEC(100));
 	NVIC_SystemReset();
 
@@ -215,12 +201,6 @@ ATEerror_t at_fdr_run(const char *param)
   memset(status, 0x00, 1500); 
   FLASH_erase_devices(FLASH_USER_START_ADDR_CONFIG,FLASH_PAGE_SIZE);
   FLASH_program(FLASH_USER_START_ADDR_CONFIG,status,1500); 
-  fdrrun_flags=1;
-  if((abc_Calibration==1)&&(fdrrun_flags==0))
-  {
-	Flash_Store_Config();
-    k_sleep(K_MSEC(100));		
-  }  
   k_sleep(K_MSEC(100));
   NVIC_SystemReset();
   return AT_OK;
@@ -292,6 +272,29 @@ ATEerror_t at_cfg_run(const char *param)
 	}	
 	keep = 0;
 	
+  return AT_OK;
+}
+
+/************** 			AT+INMOD		 **************/
+ATEerror_t at_inmod_get(const char *param)
+{
+	if(keep)
+		rsp_send("AT+INTMOD=");
+	rsp_send("%d\r\n",sys.inmod);
+	
+  return AT_OK;
+}
+
+ATEerror_t at_inmod_set(const char *param)
+{
+	sys.inmod = atoi(param);
+	if(sys.inmod != 0 && sys.inmod != 1 && sys.inmod != 2 && sys.inmod != 3)
+	{
+		return AT_PARAM_ERROR;
+	}
+
+	EX_GPIO_Init(sys.inmod);
+
   return AT_OK;
 }
 
@@ -657,32 +660,37 @@ ATEerror_t at_sleep_run(const char *param)
 	int err;	
     *((uint8_t *)(0x2003F000))=0xA8;				
 	sleep_status=2;
-	nb.uplink_flag = no_status;
+	EX_GPIO_Init(0);
+	nb.uplink_flag = no_status;	
 	k_timer_stop(&ReleaseTimer);
 	k_timer_stop(&RetrievalTimer);
 	k_timer_stop(&RetestnetworkTimer);
-	k_timer_stop(&OnCheckBLE_timer);	
-	k_timer_stop(&CalabcTimer);
-	k_timer_stop(&alarm_exitTimer);
-	k_timer_stop(&Ondebug_timer);
+	k_timer_stop(&OnCheckBLE_timer);
+	k_timer_stop(&Ondebug_timer);	
 	k_work_cancel_delayable(&Querysignal_work);		
 	k_work_cancel_delayable(&fota_upgrade_work);
+	k_work_cancel_delayable(&Ext_interrupt_work);
 	k_work_cancel_delayable(&gps_work);
     k_work_cancel_delayable(&data_transmission_work);
 	k_work_cancel_delayable(&find_timestamp1_on_flash_work);
 	k_work_cancel_delayable(&Reset_work);
-	k_work_cancel_delayable(&alarm_detecite_work);
     k_work_cancel_delayable(&ble_sleep_work);
-	ndir_off();
-	display_status(2,0,0,0,0,0,0,0);
-	k_sleep(K_MSEC(100));
-	EPD_GPIO_DeInit();
+
+    EPD_GPIO_Init();
+    Paint_NewImage(BW_Image, EPD_WIDTH, EPD_HEIGHT, 90, WHITE);
+	EPD_HW_Init_GUI();
+	Paint_SelectImage(BW_Image);
+	Paint_Clear(WHITE);
+    memcpy(BW_Image,dragino_Image_2,5808);
+    Paint_DrawString_EN(100, 15, "Sleeping", &Font20, WHITE, BLACK);
+	EPD_Display(BW_Image);
+	EPD_DeepSleep();
+
 	ble_sleep_flags=1;
 	k_sleep(K_MSEC(500));				
 	printk("AT+PWRM2\n");
-	k_sleep(K_MSEC(100));	
-
-
+	k_sleep(K_MSEC(100));									
+	
 	printk("Enter the shutdown module\n");
 	err = slm_util_at_printf("AT#XSLEEP=2");
 	if (err!=0) {
@@ -844,8 +852,8 @@ ATEerror_t at_PDTA_set(const char *param)
 			 //TimerStop(&CheckBLETimesTimer);
 			if(nb.first_flag == success)
 	        {
-	         k_work_cancel_delayable(&data_transmission_work);	
-			}
+	         k_work_cancel_delayable(&data_transmission_work);
+			}	
 			status=read_data_on_flash_buff(start_page,end_page);
 	  }
 	}
@@ -888,7 +896,7 @@ ATEerror_t at_PLDTA_set(const char *param)
 	
 		if(sleep_status==1)
 		{
-			status=read_data_on_flash_buff_last_sets_data(0,address,num);
+			status=read_data_on_flash_buff_last_sets_data(address,num);
 		}
 		else
 		{
@@ -904,9 +912,9 @@ ATEerror_t at_PLDTA_set(const char *param)
 			 //TimerStop(&CheckBLETimesTimer);
 			if(nb.first_flag == success)
 	        {
-			 k_work_cancel_delayable(&data_transmission_work);		
-			}
-			status=read_data_on_flash_buff_last_sets_data(0,address,num);;
+			 k_work_cancel_delayable(&data_transmission_work);	
+			}	
+			status=read_data_on_flash_buff_last_sets_data(address,num);;
 	    }
 		
 	if(status==1)
@@ -940,9 +948,9 @@ ATEerror_t at_CLRDTA_run(const char *param)
 	
 	//TimerStop(&CheckBLETimesTimer);
 	if(nb.first_flag == success)
-   {
-	k_work_cancel_delayable(&data_transmission_work);
-   }
+	{
+	 k_work_cancel_delayable(&data_transmission_work);
+	}
 	
 	FLASH_erase_all_sensor_data_storage(FLASH_SENSOR_DATA_START_ADDR);
 	write_address=FLASH_SENSOR_DATA_START_ADDR;
@@ -1082,185 +1090,6 @@ ATEerror_t at_cops_set(const char *param)
   return AT_OK;
 }
 
-/************** 			AT+CALMOD		 **************/
-ATEerror_t at_calmode_get(const char *param)
-{
-	if(keep)
-		rsp_send("AT+CALMOD=");
-	rsp_send("%d\r\n",abc_Calibration);
-  return AT_OK;
-}
-
-ATEerror_t at_calmode_set(const char *param)
-{
-	uint8_t tem = atoi(param);
-	if(tem >1)
-	{
-		return AT_PARAM_ERROR;
-	}
-	abc_Calibration = tem;
-	ndir_on();
-	k_sleep(K_MSEC(50));							
-	iic_swtich_ABC_cal();
-	ndir_off(); 														
-	if(abc_Calibration==0)
-	{
-	  k_timer_stop(&CalabcTimer);
-	}	
-
-  return AT_OK;
-}
-
-/************** 			AT+CALCMD		 **************/
-ATEerror_t at_calcommand_set(const char *param)
-{
-    uint8_t status,value=0;
-	uint16_t ppm_co2=400;
-    uint8_t ptwo=0;	
-	char *param_temp;
-	param_temp=param;
-   	param_temp[strlen(param)]='\0';
-
-    if(strchr(param,',')!=NULL)
-    {
-      ptwo=1;
-    }	
-    if(ptwo==0)
-	{
-	   if((tiny_sscanf(param_temp, "%d", &status) != 1))
-	  {
-		return AT_PARAM_ERROR;
-	  }
-	}
-	else
-	{
-	  if((tiny_sscanf(param_temp, "%d,%d", &status,&ppm_co2) != 2))
-	  {
-		return AT_PARAM_ERROR;
-	  }
-	}
-
-	if(status<5)
-	{
-	    ndir_on();
-	    k_sleep(K_MSEC(50));							
-		value=iic_calibration_mode(status,ppm_co2);
-		ndir_off(); 
-		if(((status==0)&&((value&0x04)==0x04))||
-		   ((status==1)&&((value&0x08)==0x08))||
-		   ((status==2)&&((value&0x10)==0x10))||
-		   ((status==3)&&((value&0x20)==0x20))||
-		   ((status==4)&&((value&0x40)==0x40)))
-		{
-			rsp_send("Calibration successful\r\n");
-		}
-		else
-		{
-			rsp_send("Calibration failed\r\n");
-		}
-	}	
-
-  return AT_OK;
-}
-
-/************** 			AT+TEMPALARM		 **************/
-ATEerror_t at_tempalarm_set(const char *param)
-{
-    int8_t value1,value2;	
-	char *param_temp;
-	param_temp=param;
-   	param_temp[strlen(param)]='\0';
-
-	if((tiny_sscanf(param_temp, "%d,%d", &value1,&value2) != 2))
-	{
-		return AT_PARAM_ERROR;
-	}
-
-	if((value1<-40)||(value1>100)||(value2<-40)||(value2>100))
-    {
-		rsp_send("Alarm of temp must be -40 to 100\r\n");
-		return AT_PARAM_ERROR;
-    }
-    else
-    {
-		bme280tempMIN=value1;
-		bme280tempMAX=value2;					
-		rsp_send("Attention:Take effect after ATZ\r\n");           
-    }
-
-  return AT_OK;	
-}
-
-ATEerror_t at_tempalarm_get(const char *param)
-{
-	if(keep)
-		rsp_send("AT+TEMPALARM=");
-	rsp_send("%d,%d\r\n",bme280tempMIN,bme280tempMAX);
-  return AT_OK;			
-}
-
-/************** 			AT+CO2ALARM		 **************/
-ATEerror_t at_co2alarm_set(const char *param)
-{
-    uint16_t value1=0,value2=0;	
-	char *param_temp;
-	param_temp=param;
-   	param_temp[strlen(param)]='\0';
-
-	if((tiny_sscanf(param_temp, "%d,%d", &value1,&value2) != 2))
-	{
-		return AT_PARAM_ERROR;
-	}
-
-	if((value1<=5000)&&(value2<=5000))
-    {
-		co2tempMIN=value1;
-		co2tempMAX=value2;
-		rsp_send("Attention:Take effect after ATZ\r\n");
-    }
-    else
-    {				
-		rsp_send("Alarm of co2 must be 0 to 5000after ATZ\r\n");  
-		return AT_PARAM_ERROR;		         
-    }
-
-  return AT_OK;	
-}
-
-ATEerror_t at_co2alarm_get(const char *param)
-{
-	if(keep)
-		rsp_send("AT+CO2ALARM=");
-	rsp_send("%d,%d\r\n",co2tempMIN,co2tempMAX);
-  return AT_OK;			
-}
-
-/************** 			AT+ATDC		 **************/
-ATEerror_t at_atdc_get(const char *param)
-{
-	if(keep)
-		rsp_send("AT+ATDC=");
-	rsp_send("%d\r\n",Alarm_TDC);
-  return AT_OK;
-}
-
-ATEerror_t at_atdc_set(const char *param)
-{
-	uint8_t tem = atoi(param);
-	if(tem <1)
-	{
-		rsp_send("ATDC setting must be more than 1min\n\r");		
-		return AT_PARAM_ERROR;
-	}
-	Alarm_TDC = tem;
-	alarm_count1=0;
-	alarm_count2=0;
-    alarm_count_flag1=0;	
-    alarm_count_flag2=0;	
-
-  return AT_OK;
-}
-
 /************** 			AT+GETLOG		**************/
 ATEerror_t at_getlog_run(const char *param)
 {
@@ -1310,7 +1139,6 @@ ATEerror_t at_getlog_set(const char *param)
 	return AT_OK;
 }
 
-
 /************** 			AT+LDATA		**************/
 ATEerror_t at_ldata_get(const char *param)
 {
@@ -1336,6 +1164,7 @@ ATEerror_t at_upgrade_set(const char *param)
 		k_timer_stop(&OnCheckBLE_timer);	
 		k_timer_stop(&Ondebug_timer);	
 		k_work_cancel_delayable(&ble_sleep_work);
+		k_work_cancel_delayable(&Ext_interrupt_work);
 		k_work_cancel_delayable(&gps_work);
 		k_work_cancel_delayable(&data_transmission_work);
 		k_work_cancel_delayable(&find_timestamp1_on_flash_work);	
@@ -1381,7 +1210,7 @@ void Flash_Store_Config(void)
 	store_config_in_flash[3]=sys.tdc>>16 & 0xFF;
 	store_config_in_flash[4]=sys.tdc>>8 & 0xFF;
 	store_config_in_flash[5]=sys.tdc & 0xFF;
-	//store_config_in_flash[6]=sys.inmod;
+	store_config_in_flash[6]=sys.inmod;
 	store_config_in_flash[7]=sys.protocol;
 	store_config_in_flash[8]=sys.mod;
 	store_config_in_flash[9]=sys.power_time>>8 & 0xFF;
@@ -1413,43 +1242,9 @@ void Flash_Store_Config(void)
 	store_config_in_flash[35]=sys.user_tag & 0xFF;
 	store_config_in_flash[36]=sys.sfntime>>8 & 0xFF;
 	store_config_in_flash[37]=sys.sfntime& 0xFF;
- 	store_config_in_flash[38]=abc_Calibration;
-	store_config_in_flash[39]=compen[0];
-	store_config_in_flash[40]=compen[1];
-	store_config_in_flash[41]=compen[2];
-	store_config_in_flash[42]=compen[3];
-	store_config_in_flash[43]=compen[4];
-	store_config_in_flash[44]=compen[5];
-	store_config_in_flash[45]=compen[6];
-	store_config_in_flash[46]=compen[7];
-	store_config_in_flash[47]=compen[8];
-	store_config_in_flash[48]=compen[9];
-	store_config_in_flash[49]=compen[10];
-	store_config_in_flash[50]=compen[11];
-	store_config_in_flash[51]=compen[12];
-	store_config_in_flash[52]=compen[13];
-	store_config_in_flash[53]=compen[14];
-	store_config_in_flash[54]=compen[15];
-	store_config_in_flash[55]=compen[16];
-	store_config_in_flash[56]=compen[17];
-	store_config_in_flash[57]=compen[18];
-	store_config_in_flash[58]=compen[19];
-	store_config_in_flash[59]=compen[20];
-	store_config_in_flash[60]=compen[21];
-	store_config_in_flash[61]=compen[22];
-	store_config_in_flash[62]=compen[23];
-	store_config_in_flash[63]=compen[26];
-	store_config_in_flash[64]=compen[27];
-    store_config_in_flash[65]=bme280tempMIN;
-	store_config_in_flash[66]=bme280tempMAX;
-    store_config_in_flash[67]=co2tempMIN>>8 & 0xFF;
-	store_config_in_flash[68]=co2tempMIN & 0xFF;
-	store_config_in_flash[69]=co2tempMAX>>8 & 0xFF;
-	store_config_in_flash[70]=co2tempMAX & 0xFF;
-	store_config_in_flash[71]=Alarm_TDC;
-	store_config_in_flash[72]=sys.lte_prefer;
- 	store_config_in_flash[73]=nb.cert_status;
-	
+	store_config_in_flash[38]=sys.lte_prefer;
+ 	store_config_in_flash[39]=nb.cert_status;
+
 	for(uint8_t i=0;i<strlen((char*)user.deui);i++)
 		store_config_in_flash[80+i]=user.deui[i];
 
@@ -1505,7 +1300,7 @@ void Flash_Read_Config(void)
 	product_id_read_in_flash=read_config_in_flash[1];
 	firmware_ver_read_in_flash=read_config_in_flash[2];
 	sys.tdc=read_config_in_flash[3]<<16 |read_config_in_flash[4]<<8 | read_config_in_flash[5];
-	//sys.inmod=read_config_in_flash[6];
+	sys.inmod=read_config_in_flash[6];
 	sys.protocol=read_config_in_flash[7];
 	sys.mod=read_config_in_flash[8];
 	sys.power_time=read_config_in_flash[9]<<8 | read_config_in_flash[10];	
@@ -1527,42 +1322,9 @@ void Flash_Read_Config(void)
 	sys.udpmode=read_config_in_flash[31];
     sys.user_tag=read_config_in_flash[32]<<24 |read_config_in_flash[33]<<16 |read_config_in_flash[34]<<8 | read_config_in_flash[35];
     sys.sfntime=read_config_in_flash[36]<<8 | read_config_in_flash[37];	
-	abc_Calibration=read_config_in_flash[38];
+	sys.lte_prefer=read_config_in_flash[38];
+    nb.cert_status=read_config_in_flash[39];
 
-	compen[0]=read_config_in_flash[39];
-	compen[1]=read_config_in_flash[40];
-	compen[2]=read_config_in_flash[41];
-	compen[3]=read_config_in_flash[42];
-	compen[4]=read_config_in_flash[43];
-	compen[5]=read_config_in_flash[44];
-	compen[6]=read_config_in_flash[45];
-	compen[7]=read_config_in_flash[46];
-	compen[8]=read_config_in_flash[47];
-	compen[9]=read_config_in_flash[48];
-	compen[10]=read_config_in_flash[49];
-	compen[11]=read_config_in_flash[50];
-	compen[12]=read_config_in_flash[51];
-	compen[13]=read_config_in_flash[52];
-	compen[14]=read_config_in_flash[53];
-	compen[15]=read_config_in_flash[54];
-	compen[16]=read_config_in_flash[55];
-	compen[17]=read_config_in_flash[56];
-	compen[18]=read_config_in_flash[57];
-	compen[19]=read_config_in_flash[58];
-	compen[20]=read_config_in_flash[59];
-	compen[21]=read_config_in_flash[60];
-	compen[22]=read_config_in_flash[61];
-	compen[23]=read_config_in_flash[62];
-	compen[26]=read_config_in_flash[63];
-	compen[27]=read_config_in_flash[64];
-    bme280tempMIN=read_config_in_flash[65];
-	bme280tempMAX=read_config_in_flash[66];
-    co2tempMIN=read_config_in_flash[67]<<8 | read_config_in_flash[68];
-	co2tempMAX=read_config_in_flash[69]<<8 | read_config_in_flash[70];
-	Alarm_TDC=read_config_in_flash[71];
-	sys.lte_prefer=read_config_in_flash[72];
-    nb.cert_status=read_config_in_flash[73];
-	
 	for(uint8_t i=0;i<15;i++)
 	{
 		user.deui[i] = read_config_in_flash[80+i];
@@ -1658,7 +1420,7 @@ void Flash_Read_Config(void)
 	{
 		sprintf((char*)user.operator_code, "%s", "NULL");
 	}	
-
+	
 	for(uint8_t i=0;i<20;i++)
 	{
 		user.apnusername[i] = read_config_in_flash[1080+i];
@@ -1675,7 +1437,7 @@ void Flash_Read_Config(void)
 	if(strlen((char*)user.apnpassword) == 0)
 	{
 		sprintf((char*)user.apnpassword, "%s", "NULL");
-	}	
+	}
 
 	Flash_read_Pword();
 }

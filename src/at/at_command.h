@@ -18,6 +18,7 @@
 #define TDC        "+TDC"
 #define PWORD      "+PWORD"
 #define CFG        "+CFG"
+#define INTMOD		 "+INTMOD"
 #define APN        "+APN"
 #define AUNAME      "+AUNAME"
 #define APWD        "+APWD"
@@ -43,17 +44,11 @@
 #define PDTA       "+PDTA"
 #define PLDTA      "+PLDTA"
 #define CLRDTA     "+CLRDTA"
-
 #define UDPMOD    "+UDPMOD"
 #define SFNT      "+SFNT"
 #define REDPT        "+REDPT"
 #define DEBUG        "+DEBUG"
 #define QCOPS    "+QCOPS"
-#define CALMOD     "+CALMOD"
-#define CALCMD   	"+CALCMD"
-#define TEMPALARM   	"+TEMPALARM"
-#define CO2ALARM   	"+CO2ALARM"
-#define ATDC   	     "+ATDC"
 #define GETLOG      "+GETLOG"
 #define UPGRADE     "+UPGRADE"
 
@@ -147,16 +142,6 @@ ATEerror_t at_debug_set(const char *param);
 ATEerror_t at_debug_get(const char *param);
 ATEerror_t at_cops_set(const char *param);
 ATEerror_t at_cops_get(const char *param);
-ATEerror_t at_calmode_set(const char *param);
-ATEerror_t at_calmode_get(const char *param);
-ATEerror_t at_calcommand_set(const char *param);
-ATEerror_t at_calcommand_get(const char *param);
-ATEerror_t at_tempalarm_set(const char *param);
-ATEerror_t at_tempalarm_get(const char *param);
-ATEerror_t at_co2alarm_set(const char *param);
-ATEerror_t at_co2alarm_get(const char *param);
-ATEerror_t at_atdc_set(const char *param);
-ATEerror_t at_atdc_get(const char *param);
 ATEerror_t at_getlog_run(const char *param);
 ATEerror_t at_getlog_set(const char *param);
 ATEerror_t at_upgrade_set(const char *param);
@@ -270,6 +255,17 @@ static const struct ATCommand_s ATCommand[] =
     .get = at_return_error,
     .set = at_return_error,
     .run = at_cfg_run,
+  },
+		/** AT+INTMOD **/	
+	{
+    .string = AT INTMOD,
+		.size_string = sizeof(INTMOD) - 1,
+#ifndef NO_HELP
+    .help_string = AT INTMOD "  : Get or Set the trigger interrupt mode (0:input,1:falling or rising,2:falling,3:rising)",
+#endif
+    .get = at_inmod_get,
+    .set = at_inmod_set,
+    .run = at_return_error,
   },
 		/** AT+APN **/	
 	{
@@ -598,57 +594,6 @@ static const struct ATCommand_s ATCommand[] =
     .set = at_cops_set,
     .run = at_return_error,
 	},
-
- 	{
-	  .string = AT CALMOD,
-    .size_string = sizeof(AT CALMOD) - 1,
-#ifndef NO_HELP
-    .help_string = AT CALMOD ": Set the calibration mode(0:Disable ABC calibration;1:Enable ABC calibration mode)",
-#endif
-    .get = at_calmode_get,
-    .set = at_calmode_set,
-    .run = at_return_error,
-	},  
-	{
-	  .string = AT CALCMD,
-    .size_string = sizeof(AT CALCMD) - 1,
-#ifndef NO_HELP
-    .help_string = AT CALCMD ": Set calibration command",
-#endif
-    .get = at_return_error,
-    .set = at_calcommand_set,
-    .run = at_return_error,
-	}, 
-  	{
-	  .string = AT TEMPALARM,
-    .size_string = sizeof(AT TEMPALARM) - 1,
-#ifndef NO_HELP
-    .help_string = AT TEMPALARM ": Get or Set alarm of bme280temp",
-#endif
-    .get = at_tempalarm_get,
-    .set = at_tempalarm_set,
-    .run = at_return_error,
-	},    
-  	{
-	  .string = AT CO2ALARM,
-    .size_string = sizeof(AT CO2ALARM) - 1,
-#ifndef NO_HELP
-    .help_string = AT CO2ALARM ": Get or Set alarm of co2",
-#endif
-    .get = at_co2alarm_get,
-    .set = at_co2alarm_set,
-    .run = at_return_error,
-	},  
-  	{
-	  .string = AT ATDC,
-    .size_string = sizeof(AT ATDC) - 1,
-#ifndef NO_HELP
-    .help_string = AT ATDC ": Get or set the application minimum alarm interval in min",
-#endif
-    .get = at_atdc_get,
-    .set = at_atdc_set,
-    .run = at_return_error,
-	},  
  				/** AT+GETLOG **/	
 	{
     .string = AT GETLOG,
@@ -672,6 +617,7 @@ static const struct ATCommand_s ATCommand[] =
     .run = at_return_error,
   },  
 };
+
 void space_fun(char *str);
 ATEerror_t ATInsPro( char* at);
 #endif

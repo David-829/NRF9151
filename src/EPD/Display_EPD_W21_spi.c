@@ -30,24 +30,6 @@ void EPD_GPIO_Init(void)
   gpio_pin_set(gpio_dev, EPD_W21_RESET_PIN, 0);
 }
 
-void EPD_GPIO_DeInit(void)
-{
-	if (!device_is_ready(gpio_dev)) {
-		printk("GPIO controller not ready");
-		return -ENODEV;
-	}
-
-  gpio_pin_configure(gpio_dev,14, GPIO_OUTPUT_LOW);
-  gpio_pin_set(gpio_dev, 14, 1);  
-  k_sleep(K_MSEC(100));
-	
-  gpio_pin_configure(gpio_dev,EPD_W21_SCLK_PIN, GPIO_INPUT);
-  gpio_pin_configure(gpio_dev,EPD_W21_SDI_PIN, GPIO_INPUT);  
-  gpio_pin_configure(gpio_dev,EPD_W21_SDO_PIN, GPIO_INPUT);  
-  gpio_pin_configure(gpio_dev,EPD_W21_CS_PIN, GPIO_INPUT);  
-  gpio_pin_configure(gpio_dev,EPD_W21_RESET_PIN, GPIO_INPUT);  
-  gpio_pin_configure(gpio_dev,EPD_W21_BUSY_PIN, GPIO_INPUT);
-}
 
 
 //SPI write byte

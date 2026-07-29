@@ -64,7 +64,7 @@
 };
 
 &gpio0 {
-	sense-edge-mask = <(BIT(8))>;  
+	sense-edge-mask = <(BIT(8) | BIT(11))>;  
 };
 
 /* Enable external flash */
@@ -99,7 +99,7 @@
 
  arduino_i2c: &i2c2 {
 	compatible = "nordic,nrf-twim";
-	status = "disabled";
+	status = "okay";
 	pinctrl-0 = <&i2c2_default>;
 	pinctrl-1 = <&i2c2_sleep>;
 	pinctrl-names = "default", "sleep";

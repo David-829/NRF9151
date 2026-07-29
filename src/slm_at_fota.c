@@ -283,6 +283,7 @@ static void fota_dl_handler(const struct fota_download_evt *evt)
 		{
 		  k_work_schedule(&fota_upgrade_work,K_MSEC(3000));
 		}		
+		
 		slm_fota_init_state();
 		modem_error_num++;
 		if(modem_error_num>15)
