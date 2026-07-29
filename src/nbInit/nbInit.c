@@ -5,7 +5,10 @@
 #include <zephyr/net/mqtt.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/drivers/i2c.h>
-#include "sht31/sht31.h"
+#include "I2C_A/I2C_A.h"
+#include "sht4x/sht4x.h"
+#include "ndir/ndir.h"
+#include "bme280/bme280.h"
 #include "payload.h"
 #include <hal/nrf_gpio.h>
 
@@ -15,9 +18,16 @@ extern uint8_t firmware_ver_read_in_flash;
 extern uint8_t mcu_pwd[8]; 
 extern uint8_t fota_url[200]; 
 extern char record_log[512];
-extern int8_t SHT31tempMIN,SHT31tempMAX;
-extern uint8_t SHT31humMIN,SHT31humMAX;
-uint8_t sensor_flags=0;
+extern uint8_t compen[28];
+extern uint8_t abc_Calibration;
+extern uint8_t fdrrun_flags;
+extern uint8_t Alarm_TDC;
+extern int8_t bme280tempMIN,bme280tempMAX;
+extern uint16_t co2tempMIN,co2tempMAX;
+extern bool bme280_templs,bme280_temphs,co2_templs,co2_temphs;
+extern uint8_t alarm_flags1,alarm_flags2;
+extern uint8_t alarm_count1,alarm_count2;
+extern bool alarm_count_flag1,alarm_count_flag2;
 uint8_t at_downlink_flag=0;
 uint8_t downlink_check_event=0;
 uint8_t received_dwonlink_flags=0;
@@ -25,6 +35,7 @@ uint8_t pro_no_confirm = 0;
 static struct mqtt_client client;
 static struct pollfd fds;
 uint32_t connect_attempt = 0;
+bool is_sht41_sensor=0;
 extern uint8_t downlink_timeout_flag;
 extern uint8_t check_retrieval_status;
 extern uint8_t retrieval_end;
@@ -37,7 +48,6 @@ extern struct k_timer RetrievalTimer;
 extern struct k_timer RetestnetworkTimer;
 extern __IO uint32_t write_address;
 extern void modem_entersleep(void);
-extern void EX_GPIO_Init(uint8_t state);
 LOG_MODULE_REGISTER(user_nbiot, CONFIG_SLM_LOG_LEVEL);
 #define MAX_RETRIES 3
 #define RETRY_DELAY_MS 5000
@@ -49,12 +59,14 @@ extern uint8_t check_timestamp_downlink_flag;
 extern struct k_timer OnCheckBLE_timer;
 extern struct k_work_delayable fota_upgrade_work;
 extern struct k_work_delayable data_transmission_work;
-extern struct k_work_delayable Ext_interrupt_work;
 extern struct k_work_delayable gps_work;
 extern struct k_work_delayable ReleaseTimer;
 extern struct k_work_delayable ble_sleep_work;
 extern struct k_work_delayable Reset_work;
-extern struct k_work_delayable alarm_work;
+extern struct k_work_delayable sleepcal_work;
+extern struct k_work_delayable alarm_detecite_work;
+extern struct k_timer CalabcTimer;
+extern struct k_timer alarm_exitTimer;
 extern struct k_timer Ondebug_timer;
 uint32_t first_record_timestamp,end_record_timestamp,record_timestamp_value,packet_record_timestamp=0;
 bool retransmission_send=0;
@@ -62,20 +74,123 @@ K_SEM_DEFINE(mqtt_connect_sem, 0, 1);
 
 uint8_t BSP_sensor_Init(void)
 {
+    BME280_init();	
 
-	if(sht3x_Detect() == 1)
-	{
-		sensor_flags=1;
-		printk("Detected SHT3x sensor\r\n");
-		for(uint8_t i=0;i<8;i++)
-		{
-			nrf_gpio_pin_toggle(LED_GREEN_PIN);
-			k_sleep(K_MSEC(100));
-		}
-		return 1;
-	}
-	printk("No sensor detected\r\n");
+	uint8_t error_flag=0;
+	uint32_t serial_number = 0;	
+	TMP117_I2C_GPIO_MODE_Config();
+	sht4x_init(SHT41_I2C_ADDR_44);
+	sht4x_soft_reset();
+    k_sleep(K_MSEC(20));
+    error_flag=sht4x_serial_number(&serial_number);
+	 if((serial_number!=0)&&(error_flag==NO_ERROR))
+	 {
+		 is_sht41_sensor=1;
+	 }
+	 else
+	 {
+		 k_sleep(K_MSEC(20));
+		 error_flag=sht4x_serial_number(&serial_number);
+		 if((serial_number!=0)&&(error_flag==NO_ERROR))
+		 {
+			 is_sht41_sensor=1;
+		 }		 
+	 }
+
+	ndir_off();
+	uart_IoInit(0);		 
 	return 0;
+}
+
+void watch_bme280_co2(uint8_t flag1,uint8_t flag2)
+{
+  if((bme280tempMIN!=bme280tempMAX)&&(flag1==0))
+  {
+		float bme_comp=0;
+		if(is_sht41_sensor==1)
+		{
+			sht4x_data_t get_sht4x_data;
+			sht4x_get_data(&get_sht4x_data);				
+			bme_comp=get_sht4x_data.temp_sht;
+			
+			if(sys.downlink_debug==1)
+			{
+				printk("\r\ntemperature: %.2f\r\n",bme_comp);
+			}			
+		}
+		else
+		{
+			bme280_reading_data data;
+			BME280_readdate(&data,1,0,0);		
+			bme_comp=data.temperature;
+			
+			if(sys.downlink_debug==1)
+			{
+				printk("\r\ntemperature: %.1f\r\n",bme_comp);
+			}
+		}
+		
+		if((bme280tempMIN!=100)&&(bme280tempMAX!=100))
+		{
+			if(bme_comp<=bme280tempMIN)
+			{
+				bme280_templs=1;
+				alarm_flags1=1;	
+			}
+			else if(bme_comp>=bme280tempMAX)
+			{
+				bme280_temphs=1;
+				alarm_flags1=1;	
+			}
+		}
+		else if((bme280tempMIN!=100)&&(bme280tempMAX==100)&&(bme_comp<=bme280tempMIN))
+		{
+			bme280_templs=1;
+		  alarm_flags1=1;
+		}
+		else if((bme280tempMAX!=100)&&(bme280tempMIN==100)&&(bme_comp>=bme280tempMAX))
+		{
+			bme280_temphs=1;
+		  alarm_flags1=1;
+		}			
+	}		
+	
+  if((co2tempMIN!=co2tempMAX)&&(flag2==0))
+  {
+		uint16_t co2_comp=0;
+		bme280_reading_data data;
+		BME280_readdate(&data,1,0,1);
+		co2_comp=co2_sensor_send(data.pressure);
+
+		if(sys.downlink_debug==1)
+		{
+			printk("\r\nco2:%d\r\n",co2_comp);
+		}
+		
+		if((co2tempMIN!=0)&&(co2tempMAX!=0))
+		{
+			if(co2_comp<=co2tempMIN)
+			{
+				co2_templs=1;
+				alarm_flags2=1;	
+			}
+			else if(co2_comp>=co2tempMAX)
+			{
+				co2_temphs=1;
+				alarm_flags2=1;	
+			}
+		}
+		else if((co2tempMIN!=0)&&(co2tempMAX==0)&&(co2_comp<=co2tempMIN))
+		{
+			co2_templs=1;
+		  alarm_flags2=1;
+		}
+		else if((co2tempMAX!=0)&&(co2tempMIN==0)&&(co2_comp>=co2tempMAX))
+		{
+			co2_temphs=1;
+		  alarm_flags2=1;
+		}	
+	}				
 }
 
 int socket_connect(void)
@@ -227,11 +342,11 @@ int user_udp_event(void)
 		  downlink_check_event=0;
 	     }
 	   }
-		   
+
 	if(nb.socket_connect == fail)
 	{
      slm_at_tcp_proxy_uninit();	
-	}
+	}	   
 
     modem_error_num=0;
 	memset(slm_data_buf, 0, sizeof(slm_data_buf)); 	
@@ -417,7 +532,7 @@ int user_mqtt_event(void)
             printk("Failed to connect to server\n");
 			sprintf(record_log+strlen(record_log), "Failed to connect to server\n");		
 	    }
-	  }   		  
+	  }
 	 }
 
 	  if(mqtt_connet==true) 
@@ -596,18 +711,25 @@ void User_Init(void)
   uint8_t status=(*((uint8_t *) FLASH_USER_START_ADDR_CONFIG ));  
   if(status==0x00 || status==0x12)
   {
+	for(uint8_t iii=0;iii<28;iii++)
+	{
+		compen[iii]=0x00;
+	}	
+	abc_Calibration=1;	
+
 	sys.mqtt_qos = 0; 
+
     sys.gps_tdc =24;
     sys.mod=1;
     sys.tdc = 1200;
-    sys.inmod = 0;
     sys.protocol = UDP_PRO;
     sys.gnss_timer = 60;
 	sys.catm1mode=1;
     sys.nbmode=1;
 	sys.lte_prefer=0;
     sys.sfntime =300;	
-
+    Alarm_TDC=20;
+	
 	if(password_default(sys.pwd)==0)  
 	{
 	  memcpy(sys.pwd,mcu_pwd,8);
@@ -640,15 +762,17 @@ void rxPayLoadDeal(char* payload)
 	  k_timer_stop(&RetrievalTimer);
 	  k_timer_stop(&RetestnetworkTimer);	  
 	  k_timer_stop(&OnCheckBLE_timer);	
-	  k_timer_stop(&Ondebug_timer);	
+	  k_timer_stop(&CalabcTimer);
+	  k_timer_stop(&alarm_exitTimer);
+	  k_timer_stop(&Ondebug_timer);		  	  
 	  k_work_cancel_delayable(&ble_sleep_work);
-	  k_work_cancel_delayable(&Ext_interrupt_work);
 	  k_work_cancel_delayable(&gps_work);
 	  k_work_cancel_delayable(&data_transmission_work);
 	  k_work_cancel_delayable(&find_timestamp1_on_flash_work);	
 	  k_work_cancel_delayable(&Reset_work);	  
-	  k_work_cancel_delayable(&alarm_work);	  
-	  k_work_schedule(&fota_upgrade_work,K_SECONDS(5));
+	  k_work_cancel_delayable(&sleepcal_work); 
+	  k_work_cancel_delayable(&alarm_detecite_work);	  
+	  k_work_schedule(&fota_upgrade_work,K_SECONDS(5));  
 	  k_work_schedule(&Reset_work,K_SECONDS(600));	  
 	}
 
@@ -725,7 +849,15 @@ void rxPayLoadDeal(char* payload)
 			break;			
 		case 0x04:
 			if(dataCom_len == 2 && dataCom[1] == 0xFF)
+			{
+			  if((abc_Calibration==1)&&(fdrrun_flags==0))
+              {
+	           Flash_Store_Config();
+               k_sleep(K_MSEC(100));		
+              }  
+                k_sleep(K_MSEC(100));
 				NVIC_SystemReset();
+			}
 			break;
 		case 0x05:
 			if(dataCom_len == 4)
@@ -737,35 +869,13 @@ void rxPayLoadDeal(char* payload)
 				}
 			}
 			break;			
-		case 0x06:
-			if(dataCom_len == 4 && (dataCom[3]<=3))
-			{
-				sys.inmod = dataCom[3];
-				EX_GPIO_Init(sys.inmod);
-			}	
-			break;
 		case 0x07:
 			if(dataCom_len == 2)
 			{
 				sys.mqtt_qos = dataCom[1];
 			}	
 			break;
-		case 0x08:
-			if(dataCom_len == 5)
-			{
-			 int8_t shtempMin_temp,shtempMAX_temp;
-			 uint8_t shthumMin_temp,shthumMAX_temp;
-			 shtempMin_temp=dataCom[1];	
-			 shtempMAX_temp=dataCom[2];	
-			 shthumMin_temp=dataCom[3];	
-			 shthumMAX_temp=dataCom[4];	
-				
-			  SHT31tempMIN=shtempMin_temp;
-        SHT31tempMAX=shtempMAX_temp;
-				SHT31humMIN=shthumMin_temp;
-		    SHT31humMAX=shthumMAX_temp;	
-			}	
-			break;	
+
 		case 0x09:
 			if(dataCom_len == 3)
 			{
@@ -816,25 +926,102 @@ void rxPayLoadDeal(char* payload)
 			 }
 			}
 			break;	
-		case 0x16:
-			if(dataCom_len == 2)
+
+	 	case 0x0C:
+		{
+			if(dataCom_len == 4)
 			{
-			 uint8_t temp;
-			 temp=dataCom[1];	
-			 sys.atdc=temp;
-				if(sys.atdc!=0)
+				if(dataCom[1]==0x01)
 				{
-					k_work_cancel_delayable(&alarm_work);
-					k_work_schedule(&alarm_work, K_SECONDS(sys.atdc*60));
-				}			 
+					int8_t shtemp_min,shtemp_max;
+					shtemp_min=(int8_t)(dataCom[2]);
+					shtemp_max=(int8_t)(dataCom[3]);					
+					if((shtemp_min>=-40)&&(shtemp_min<=100)&&(shtemp_max>=-40)&&(shtemp_max<=100))
+					{
+						bme280tempMIN=shtemp_min;
+						bme280tempMAX=shtemp_max;
+						k_timer_start(&alarm_exitTimer, K_SECONDS(60), K_SECONDS(60));									
+					}
+				}
 			}	
-			break;										
-		case 0x0B:
-			if(dataCom_len == 5)
+			else if(dataCom_len == 6)
 			{
-				sensor.count=( dataCom[1]<<24 |dataCom[2]<<16 |dataCom[3]<<8 | dataCom[4] );
+				if(dataCom[1]==0x02)
+				{
+					uint16_t value1,value2;
+					value1= dataCom[2]<<8 | dataCom[3];
+					value2= dataCom[4]<<8 | dataCom[5];
+					if((value1<=5000)&&(value2<=5000))
+					{
+						co2tempMIN=value1;
+						co2tempMAX=value2;
+						k_timer_start(&alarm_exitTimer, K_SECONDS(60), K_SECONDS(60));									
+					}					
+				}
+			}				
+			break;				
+		}
+
+		case 0x0D:
+		{
+			if((dataCom_len == 2)&&(dataCom[1])!=0)
+			{
+				Alarm_TDC= dataCom[1];
+				alarm_count1=0;
+				alarm_count2=0;
+				alarm_count_flag1=0;
+				alarm_count_flag2=0;				
 			}
-			break;
+			break;				
+		}
+		case 0x0E:
+			if(( dataCom_len == 2 )&&(dataCom[1]<=0x01))
+			{		
+				abc_Calibration=dataCom[1];
+				uart_IoInit(1);
+				ndir_on();
+				k_sleep(K_MSEC(50));							
+				swtich_ABC_cal();
+				ndir_off();  
+				uart_IoInit(0);
+                if(abc_Calibration==0)
+				{
+					k_timer_stop(&CalabcTimer);
+				}											
+			}			
+			break;							
+
+		case 0x0F:
+			if((( dataCom_len == 2 )||(dataCom_len == 4))&&(dataCom[1]<=0x04))
+			{	
+				uint8_t status,value=0;
+				uint16_t ppm_co2=400;
+                status=dataCom[1]; 				
+                if(dataCom_len == 4)
+				{
+					ppm_co2= dataCom[2]<<8 | dataCom[3];
+				}					
+				uart_IoInit(1);
+				ndir_on();
+				k_sleep(K_MSEC(50));								
+				value=calibration_mode(status,ppm_co2);
+				ndir_off(); 
+				uart_IoInit(0);	
+				if(((status==0)&&((value&0x04)==0x04))||
+					 ((status==1)&&((value&0x08)==0x08))||
+					 ((status==2)&&((value&0x10)==0x10))||
+					 ((status==3)&&((value&0x20)==0x20))||
+					 ((status==4)&&((value&0x40)==0x40)))
+				{
+					rsp_send("Calibration successful\r\n");
+				}
+				else
+				{
+				  	rsp_send("Calibration failed\r\n");
+				}								
+			}				
+			break;				
+
 		case 0x31:
 					if( dataCom_len == 9 )
 					{

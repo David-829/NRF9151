@@ -179,30 +179,30 @@ uint8_t read_data_on_flash_buff(uint16_t address_start,uint16_t address_end)
 		
 		ba=buff[4]<<8 | buff[5];
 
-		float T_sht31,H_sht31;
-		short t1,h1;
-		bool ex;
+		float T_temp,H_temp,P_temp;
+		short t1,t2,t3;
+		uint16_t co2_temp;
 		
-		ex=buff[6]&0x01;
-		
-		t1=(buff[7]<<8) | buff[8];
+		t1=(buff[6]<<8) | buff[7];
 		if(t1<0)
 		{
-			T_sht31=(~t1+1)/-10.0;
+			T_temp=(~t1+1)/-10.0;
 		}
 		else
-		  T_sht31=t1/10.0;
+			T_temp=t1/10.0;
 		
-		h1=buff[9]<<8 | buff[10];
-		H_sht31=h1/10.0;
+		t2=(buff[8]<<8) | buff[9];
+		H_temp=t2/10.0;
+
+		t3=(buff[10]<<8) | buff[11];
+		P_temp=t3/10.0;
 		
+		co2_temp=(buff[12]<<8) | buff[13];			
+
 		if(ba!=0xFFFF)
-		{
-				if(ex==0)			
-					snprintf(printf_buff,100,"%d/%d/%d %02d:%02d:%02d %d temp=%0.1f hum=%0.1f alarm:false\r",localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec,ba,T_sht31,H_sht31);
-			  else
-					snprintf(printf_buff,100,"%d/%d/%d %02d:%02d:%02d %d temp=%0.1f hum=%0.1f alarm:true\r",localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec,ba,T_sht31,H_sht31);
-			
+		{		
+			snprintf(printf_buff,120,"%d/%d/%d %02d:%02d:%02d %d temp:%.1f hum:%.1f pres:%.1f co2:%d\r",localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec,ba,T_temp,H_temp,P_temp,co2_temp);				
+
 		  printk("%s",printf_buff);
 		}
 
@@ -246,31 +246,31 @@ uint8_t read_data_on_flash_buff_last_sets_data(uint32_t address_start,uint16_t l
 		
 		ba=buff[4]<<8 | buff[5];
 		
-		float T_sht31,H_sht31;
-		short t1,h1;
-		bool ex;
+		float T_temp,H_temp,P_temp;
+		short t1,t2,t3;
+		uint16_t co2_temp;
 		
-		ex=buff[6]&0x01;
-		
-		t1=(buff[7]<<8) | buff[8];
+		t1=(buff[6]<<8) | buff[7];
 		if(t1<0)
 		{
-			T_sht31=(~t1+1)/-10.0;
+			T_temp=(~t1+1)/-10.0;
 		}
 		else
-		  T_sht31=t1/10.0;
+			T_temp=t1/10.0;	
 		
-		h1=buff[9]<<8 | buff[10];
-		H_sht31=h1/10.0;
+		t2=(buff[8]<<8) | buff[9];
+		H_temp=t2/10.0;
+
+		t3=(buff[10]<<8) | buff[11];
+		P_temp=t3/10.0;
 		
+		co2_temp=(buff[12]<<8) | buff[13];
+
 		if(ba!=0xFFFF)
 		{
-				if(ex==0)			
-					snprintf(printf_buff,100,"%d/%d/%d %02d:%02d:%02d %d temp=%0.1f hum=%0.1f alarm:false\r",localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec,ba,T_sht31,H_sht31);
-			  else
-					snprintf(printf_buff,100,"%d/%d/%d %02d:%02d:%02d %d temp=%0.1f hum=%0.1f alarm:true\r",localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec,ba,T_sht31,H_sht31);
-			
-		  printk("%s",printf_buff);
+		   snprintf(printf_buff,120,"%d/%d/%d %02d:%02d:%02d %d temp:%.1f hum:%.1f pres:%.1f co2:%d\r",localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec,ba,T_temp,H_temp,P_temp,co2_temp);	
+		  
+		   printk("%s",printf_buff);
 		}
 		
 		printk("\n\r");

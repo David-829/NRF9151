@@ -37,6 +37,7 @@
 #include <hal/nrf_uarte.h>
 #include "timer.h"
 #include <date_time.h>
+#include "ndir/ndir.h"
 #include <nrfx_wdt.h>
 static uint8_t sys_pwd[10]={0};
 SYSTEM sys    = {.pwd=sys_pwd};
@@ -57,15 +58,26 @@ uint8_t Retestnetworknum=0;
 int64_t record_ms=0;
 SysTime_t sysTimerecord = { 0 };
 char record_log[512]={0};
+bool bme280_templs=0,bme280_temphs=0,co2_templs=0,co2_temphs=0;
+uint8_t alarm_flags1,alarm_flags2;
+uint8_t alarm_count1=0,alarm_count2=0;
+bool alarm_count_flag1=0,alarm_count_flag2=0;
+bool alarm_uplink_data_status=0;
+bool alarm_count_flag=0;
+
+static bool first_init_time=0;
+extern uint8_t compen[28];
+extern uint8_t abc_Calibration;
+extern uint8_t fdrrun_flags;
 extern uint8_t pro_no_confirm;
 extern uint32_t first_record_timestamp,end_record_timestamp,record_timestamp_value,packet_record_timestamp;
 extern bool retransmission_send;
-extern int8_t SHT31tempMIN,SHT31tempMAX;
-extern uint8_t SHT31humMIN,SHT31humMAX;
+extern uint8_t Alarm_TDC;
+extern int8_t bme280tempMIN,bme280tempMAX;
+extern uint16_t co2tempMIN,co2tempMAX;
 __IO uint32_t write_address;
 __IO uint32_t write_log_address;
 extern uint8_t  getsensorvalue_flag;
-extern uint8_t sensor_flags;
 struct k_work_delayable data_transmission_work;
 struct k_work_delayable pword_timeout_work;
 struct k_work_delayable downlink_timeout_work;
@@ -74,25 +86,26 @@ struct k_work_delayable is_time_to_send_retrieval_data_work;
 struct k_work_delayable gps_work;
 struct k_work_delayable gps_off_work;
 struct k_work_delayable Reset_work;
-struct k_work_delayable Ext_interrupt_work;
 struct k_work_delayable user_key_work;
 struct k_work_delayable fota_upgrade_work;
 struct k_work_delayable ble_sleep_work;
+struct k_work_delayable sleepcal_work;
+struct k_work_delayable alarm_detecite_work;
 struct k_work_delayable Querysignal_work;
-struct k_work_delayable alarm_work;
 K_SEM_DEFINE(lte_connected_sem, 0, 1);
 K_SEM_DEFINE(modem_shutdown_sem, 0, 1);
 K_SEM_DEFINE(modem_gps_get_sem, 0, 1);
 LOG_MODULE_REGISTER(slm, CONFIG_SLM_LOG_LEVEL);
+__IO bool backcal_flags=0;
+__IO bool sleepcal_flags=0;
 __IO bool ble_sleep_flags=0;
-uint8_t  alarm_flags = 0;
+extern bool is_sht41_sensor;
 uint8_t press_button_times=0;//Press the button times in a row fast
 static uint8_t bsp_sensor_data[16];
 uint32_t timestamp1,timestamp2;
 __IO uint32_t find_timestamp_addr;
 uint32_t find_timestamp_addr_record;
-void read_sensor_data(uint32_t timestamp,int bat,float value1,float value2,uint8_t trrig);
-void watch_SHT(SENSOR* Sensor);
+void read_sensor_data(uint32_t timestamp,int bat,float value1,float value2,float value3,uint16_t value4);
 static void Reply_to_retrieval_request(SENSOR* Sensor);
 #define SLM_WQ_STACK_SIZE	KB(4)
 #define SLM_WQ_PRIORITY		K_LOWEST_APPLICATION_THREAD_PRIO
@@ -108,6 +121,7 @@ BUILD_ASSERT(!IS_ENABLED(CONFIG_SLM_START_SLEEP),
 static struct gpio_callback gpio_ext;
 static struct k_work_delayable indicate_work;
 static void lte_handler(const struct lte_lc_evt *const evt);
+static void alarm_exit(void);
 struct k_work_q slm_work_q;
 /* Forward declarations */
 static void indicate_wk(struct k_work *work);
@@ -115,28 +129,31 @@ static void retrieval_event(struct k_work *work);
 static void gps_work_fn(struct k_work *work);
 static void gps_off_work_fn(struct k_work *work);
 static void Reset_work_fn(struct k_work *work);
-static void Ext_interrupt_work_fn(struct k_work *work);
 static void fota_upgrade_work_fn(struct k_work *work);
 static void ble_sleep_work_fn(struct k_work *work);
 static void Querysignal_fn(struct k_work *work);
-static void alarm_work_fn(struct k_work *work);
 void modem_entersleep(void);
 static void user_pin_wakeup(void);
 static void user_key_work_fn(struct k_work *work);
+static void sleepcal_work_fn(struct k_work *work);
+static void alarm_detecite_work_fn(struct k_work *work);
+
 void StartCheckBLE(void);
 uint8_t user_key_transmission(void);
 void OnCheckBLE_fn(struct k_timer *timer);
 static void OnRetrievalTimeoutEvent( void );
 static void ReleaseTimeoutEvent( void );
 static void OnPressButtonTimeoutEvent(void);
+static void OnCalABCTimeoutEvent( void );
+static void StartCalABCtime( void );
 static void OnWDT_TimeoutEvent(void);
 static void OnRetestnetwork_TimeoutEvent(void);
 void Ondebug_TimeoutEvent(void);
+void alarm_exitTimeoutEvent(void);
 void lte_connect_Event(void);
 void StartRetrieval(void);
 NRF_MODEM_LIB_ON_INIT(lwm2m_init_hook, on_modem_lib_init, NULL);
 NRF_MODEM_LIB_ON_DFU_RES(main_dfu_hook, on_modem_dfu_res, NULL);
-void EX_GPIO_Init(uint8_t state);
 struct k_timer OnWDT_timer;
 struct k_timer OnCheckBLE_timer;
 struct k_timer RetrievalTimer;
@@ -149,6 +166,8 @@ static nrfx_wdt_t wdt = NRFX_WDT_INSTANCE(0);
 static nrfx_wdt_channel_id wdt_channel_id;
 static void wdt_event_handler(nrf_wdt_event_t event_type, uint32_t requests, void *p_context);
 void wdt_init(void);
+struct k_timer CalabcTimer;
+struct k_timer alarm_exitTimer;
 
 void StartCheckBLE(void)
 {
@@ -208,16 +227,7 @@ static void Querysignal_fn(struct k_work *work)
 	if(peram1==1)
 	{
 		lte_connect_Event();
-	}	
-}
-
-static void alarm_work_fn(struct k_work *work)
-{		
-	if(sys.atdc!=0)
-	{
-		watch_SHT(&sensor);
-		k_work_schedule(&alarm_work, K_SECONDS(sys.atdc*60));
-	}			
+	}
 }
 
 void StartRetrieval(void)
@@ -311,9 +321,48 @@ static void OnRetestnetwork_TimeoutEvent( void )
 static void OnPressButtonTimeoutEvent(void)
 {
 	k_timer_stop(&PressButtonTimeoutTimer);
+	if(press_button_times==3)
+	{
+		backcal_flags=1;
+		k_work_schedule(&sleepcal_work,K_NO_WAIT);
+	}	
 	OnPressButtonTimeout_status=0;
 	press_button_times=0;
 }
+
+static void StartCalABCtime(void)
+{
+  k_timer_init(&CalabcTimer, OnCalABCTimeoutEvent, NULL);
+  k_timer_start(&CalabcTimer, K_SECONDS(3600), K_SECONDS(3600));		
+}
+
+static void OnCalABCTimeoutEvent( void )
+{
+  k_timer_start(&CalabcTimer, K_SECONDS(3600), K_SECONDS(3600));	
+  uint16_t acc_priod=compen[0]<<8 | compen[1];
+  acc_priod=acc_priod+1;
+  compen[0]=acc_priod>>8&0xff;
+  compen[1]=acc_priod&0xff;
+}
+
+void alarm_exitTimeoutEvent(void)
+{
+	if((bme280tempMIN!=bme280tempMAX)||(co2tempMIN!=co2tempMAX))	
+	{
+      k_timer_start(&alarm_exitTimer, K_SECONDS(60), K_SECONDS(60));	
+	  k_work_schedule(&alarm_detecite_work,K_NO_WAIT);
+	}	
+}
+
+static void alarm_exit(void)
+{
+  k_timer_init(&alarm_exitTimer, alarm_exitTimeoutEvent, NULL);	
+	if((bme280tempMIN!=bme280tempMAX)||(co2tempMIN!=co2tempMAX))	
+	{
+      k_timer_start(&alarm_exitTimer, K_SECONDS(60), K_SECONDS(60));		
+	}	
+}
+
 
 static void OnPressButtonTimesLedEvent(void)
 {
@@ -509,58 +558,6 @@ static int configure_gpio(gpio_pin_t pin, gpio_flags_t flags)
 }
 #endif
 
-void watch_SHT(SENSOR* Sensor)
-{
-	sht31Data(&Sensor->temSHT,&Sensor->humSHT);  
-	if(((SHT31humMIN!=SHT31humMAX)||(SHT31tempMIN!=SHT31tempMAX))&&(sensor_flags==1))
-	{
-		if((SHT31humMIN!=0)&&(SHT31humMAX!=0))
-		{
-			if(sensor.humSHT<=SHT31humMIN)
-			{
-				alarm_flags=1;	
-			}
-			else if(sensor.humSHT>=SHT31humMAX)
-			{
-				alarm_flags=1;	
-			}
-		}
-		else if((SHT31humMIN!=0)&&(SHT31humMAX==0)&&(sensor.humSHT<=SHT31humMIN))
-		{
-			  alarm_flags=1;
-		}
-		else if((SHT31humMAX!=0)&&(SHT31humMIN==0)&&(sensor.humSHT>=SHT31humMAX))
-		{
-			  alarm_flags=1;
-		}	
-
-		if((SHT31tempMIN!=0)&&(SHT31tempMAX!=0))
-		{
-			if(sensor.temSHT <=SHT31tempMIN)
-			{
-				alarm_flags=1;	
-			}
-			else if(sensor.temSHT >=SHT31tempMAX)
-			{
-				alarm_flags=1;	
-			}
-		}
-		else if((SHT31tempMIN!=0)&&(SHT31tempMAX==0)&&(sensor.temSHT <=SHT31tempMIN))
-		{
-			  alarm_flags=1;
-		}
-		else if((SHT31tempMAX!=0)&&(SHT31tempMIN==0)&&(sensor.temSHT >=SHT31tempMAX))
-		{
-			  alarm_flags=1;
-		}			
-	}
-	
-	if(alarm_flags==1 && nb.uplink_flag == no_status)
-	{
-		user_key_transmission();
-	}		
-}
-
 static int init_gpios(void)
 {
 	if (!device_is_ready(gpio_dev)) {
@@ -603,12 +600,9 @@ int slm_indicate(void)
 		return 0;
 	} */
 	LOG_DBG("Start indicating");
-	if(sensor_flags==1)
-	{
-	 err = gpio_pin_set(gpio_dev, LED_BLUE_PIN, 1);
-	}else{
-	 err = gpio_pin_set(gpio_dev, LED_RED_PIN, 1);		
-	}
+
+	err = gpio_pin_set(gpio_dev, LED_BLUE_PIN, 1);
+
 /* 	if (err) {
 		LOG_ERR("GPIO_0 set error: %d", err);
 	} else {
@@ -621,16 +615,10 @@ int slm_indicate(void)
 static void indicate_stop(void)
 {
 #if (INDICATE_PIN_IS_ENABLED)
-  if(sensor_flags==1)
-  {
-	  if (gpio_pin_set(gpio_dev, LED_BLUE_PIN, 0) != 0) {
+
+	if (gpio_pin_set(gpio_dev, LED_BLUE_PIN, 0) != 0) {
 		  LOG_WRN("GPIO_0 set error");
 	}
-	}else{
-	  if (gpio_pin_set(gpio_dev, LED_RED_PIN, 0) != 0) {
-		  LOG_WRN("GPIO_0 set error");
-	}	
-  }	
 	LOG_DBG("Stop indicating");	
 #endif
 }
@@ -645,76 +633,6 @@ void modem_entersleep(void)
 		LOG_ERR("The modem failed to enter sleep mode: %d", err);
 		return err;
 	}
-}
-
-static int EX_GPIO_interrupt_Init(gpio_callback_handler_t handler, gpio_flags_t flags)
-{
-	int err;
-	const gpio_pin_t pin = CONFIG_Interrupt_Pin;
-
-	gpio_pin_interrupt_configure(gpio_dev, pin, GPIO_INT_DISABLE);
-
-	  err = gpio_pin_interrupt_configure(gpio_dev, pin, flags);
-	  if (err) {
-		LOG_ERR("Failed to configure %s (0x%x) on interrupt pin. (%d)",
-			"interrupt", flags, err);
-		return err;
-	  }
-	  gpio_init_callback(&gpio_ext, handler, BIT(pin));
-
-	  err = gpio_add_callback(gpio_dev, &gpio_ext);
-	  if (err) {
-		 LOG_ERR("Failed to configure %s (0x%x) on interrupt pin. (%d)", "callback", flags, err);
-		return err;
-	  }
-	  
-	return 0;
-}
-
-void user_interrupt_event(const struct device *dev,struct gpio_callback *gpio_callback, uint32_t)
-{
-	int err;	
-	 gpio_remove_callback(dev, gpio_callback);
-
-		//if(sensor.count_mode==1)
-		//	sensor.exit_count++;
-		//else
-		//{
-			if(nb.lte_connect==success && nb.uplink_flag==no_status)
-			{			
-				sys.exit_flag=1;  
-				err = wake_user_serial();
-				if (err) {
-					LOG_ERR("Failed to power on uart: %d", err);
-				} 
-				k_work_schedule(&Ext_interrupt_work,K_NO_WAIT);
-			}
-		//}
-}
-
-void EX_GPIO_Init(uint8_t state)
-{
-	if(state == 0)
-	{
-	 configure_gpio(CONFIG_Interrupt_Pin,  GPIO_DISCONNECTED );
-	 EX_GPIO_interrupt_Init(user_interrupt_event,GPIO_INT_DISABLE);
-	}
-	else if(state == 1)
-	{
-	 configure_gpio(CONFIG_Interrupt_Pin,  GPIO_INPUT );
-	 EX_GPIO_interrupt_Init(user_interrupt_event,GPIO_INT_EDGE_BOTH);
-	}
-	else if(state == 2)
-	{
-	 configure_gpio(CONFIG_Interrupt_Pin,  GPIO_INPUT );
-	 EX_GPIO_interrupt_Init(user_interrupt_event,GPIO_INT_EDGE_FALLING);	
-	}
-	else if(state == 3)
-    {
-	 configure_gpio(CONFIG_Interrupt_Pin,  GPIO_INPUT );
-	 EX_GPIO_interrupt_Init(user_interrupt_event,GPIO_INT_EDGE_RISING);	
-	}
-	
 }
 
 static void user_key_work_fn(struct k_work *work)
@@ -793,23 +711,23 @@ static void user_key_work_fn(struct k_work *work)
 			{
               *((uint8_t *)(0x2003F000))=0xA8;				
 			  sleep_status=2;
-			  EX_GPIO_Init(0);	
 			  nb.uplink_flag = no_status;
 			  wake_user_serial();
 			  k_timer_stop(&ReleaseTimer);
 			  k_timer_stop(&RetrievalTimer);
 			  k_timer_stop(&RetestnetworkTimer);
 			  k_timer_stop(&OnCheckBLE_timer);	
+			  k_timer_stop(&CalabcTimer);
+			  k_timer_stop(&alarm_exitTimer);
 			  k_timer_stop(&Ondebug_timer);	
 			  k_work_cancel_delayable(&Querysignal_work);	
 			  k_work_cancel_delayable(&fota_upgrade_work);
-			  k_work_cancel_delayable(&Ext_interrupt_work);
 			  k_work_cancel_delayable(&gps_work);
 			  k_work_cancel_delayable(&data_transmission_work);
 			  k_work_cancel_delayable(&find_timestamp1_on_flash_work);
 			  k_work_cancel_delayable(&Reset_work);
+			  k_work_cancel_delayable(&alarm_detecite_work);
               k_work_cancel_delayable(&ble_sleep_work);
-		      k_work_cancel_delayable(&alarm_work);
 	          ble_sleep_flags=1;
 	          k_sleep(K_MSEC(500));				
 	          printk("AT+PWRM2\n");
@@ -818,7 +736,9 @@ static void user_key_work_fn(struct k_work *work)
 			  k_timer_init(&PressButtonTimesLedTimer, OnPressButtonTimesLedEvent, NULL);
 			  gpio_pin_set(gpio_dev, LED_RED_PIN, 1);
 			  k_timer_start(&PressButtonTimesLedTimer, K_SECONDS(5), K_SECONDS(5));	
+			  ndir_off();
 			  printk("Enter the shutdown module\n");
+			  sleepcal_flags=0;
 			  err = slm_util_at_printf("AT#XSLEEP=2");
 	          if (err!=0) {
 		        printk("Failed to enter the shutdown module\n");
@@ -831,13 +751,20 @@ static void user_key_work_fn(struct k_work *work)
 			case 3://system reset,Activation Mode
 			{
 				user_key_duration=0;
+		        if((abc_Calibration==1)&&(fdrrun_flags==0))
+                {
+	              Flash_Store_Config();
+                  k_sleep(K_MSEC(100));		
+                }  
+				
 				if(nb.cert_status==1)
 				{
 				 nb.cert_status=0;	
 				 rsp_send("Exit certificate input mode");
 				 Flash_Store_Config();
-				 k_sleep(K_MSEC(100));					 			
-				}			
+				 			
+				}				
+                k_sleep(K_MSEC(100));		
 	            NVIC_SystemReset();	
 				break;
 			}
@@ -851,7 +778,7 @@ static void user_key_work_fn(struct k_work *work)
 			sleep_status=!sleep_status;
 			if(sleep_status==1)
 			{
-			 wake_user_serial();			 
+			 wake_user_serial();		 
 			}
 			else
 			{
@@ -1056,7 +983,7 @@ int lte_auto_connect(void)
 		LOG_ERR("Failed to automatic operator selection: %d", err);
 		return err;
 	}
-		
+
 	err = slm_util_at_printf("AT%%XSYSTEMMODE=%d,%d,%d,%d", cfg.lte_m_support,
 				  cfg.nb_iot_support, cfg.gnss_support, cfg.lte_preference);
 	if (err) {
@@ -1083,7 +1010,7 @@ int lte_auto_connect(void)
 		LOG_ERR("Failed to turn on radio: %d", err);
 		return err;
 	}
-	
+
     for(uint8_t i=0;i<5;i++)
 	{
       k_sleep(K_MSEC(1000));
@@ -1115,7 +1042,7 @@ int lte_auto_connect(void)
 	if(strstr((char*)user.operator_code,"NULL") == NULL)
 	{
 	  slm_util_at_printf("AT+COPS=1,2,\"%s\"", user.operator_code);
-	}
+	}	
 #endif /* CONFIG_SLM_AUTO_CONNECT */
 
     nb.uplink_flag = search;
@@ -1272,12 +1199,86 @@ static void gps_off_work_fn(struct k_work *work)
 
 static void Reset_work_fn(struct k_work *work)
 {
+  if((abc_Calibration==1)&&(fdrrun_flags==0))
+  {
+	Flash_Store_Config();
+    k_sleep(K_MSEC(100));		
+  }  
+  k_sleep(K_MSEC(100));	
    NVIC_SystemReset();
 }
 
-static void Ext_interrupt_work_fn(struct k_work *work)
+static void sleepcal_work_fn(struct k_work *work)
 {
-   user_key_transmission();
+	if((sleep_status==2)&&(backcal_flags==1)&&(sleepcal_flags==0))
+	{
+		k_timer_init(&PressButtonTimesLedTimer, OnPressButtonTimesLedEvent, NULL);
+		gpio_pin_set(gpio_dev, LED_BLUE_PIN, 1);
+		k_timer_start(&PressButtonTimesLedTimer, K_SECONDS(5), K_SECONDS(5));					
+		uart_IoInit(1);
+        ndir_on();
+		k_sleep(K_MSEC(50));			
+		swtich_ABC_cal();
+		k_sleep(K_MSEC(50));
+		Init_measurement_mode();
+		k_sleep(K_MSEC(50));
+					
+		if(abc_Calibration==1)
+		{
+			calibration_mode(3,0);
+		}
+		ndir_off();
+		uart_IoInit(0);											
+		backcal_flags=0;
+		sleepcal_flags=1;
+	}
+				
+}
+
+static void alarm_detecite_work_fn(struct k_work *work)
+{
+		if(alarm_count_flag1==1)
+		{
+			alarm_count1++;
+			if(alarm_count1==Alarm_TDC)
+			{
+				alarm_count1=0;
+				alarm_count_flag1=0;
+			}
+		}
+		if(alarm_count_flag2==1)
+		{
+			alarm_count2++;
+			if(alarm_count2==Alarm_TDC)
+			{
+				alarm_count2=0;
+				alarm_count_flag2=0;
+			}
+		}
+						
+		if(((alarm_count_flag1==0)&&(alarm_count1==0))||((alarm_count_flag2==0)&&(alarm_count2==0)))
+		{							
+			watch_bme280_co2(alarm_count_flag1,alarm_count_flag2);
+		}		
+						
+		if(((alarm_flags1==1)&&(alarm_count_flag1==0))||((alarm_flags2==1)&&(alarm_count_flag2==0)))
+		{	
+			if( nb.uplink_flag == no_status && nb.lte_connect==success)
+			{
+				user_key_transmission();
+			}
+							
+			if(alarm_flags1==1)
+			{
+			  alarm_count_flag1=1;
+			}
+			if(alarm_flags2==1)
+			{
+				alarm_count_flag2=1;
+			}
+		}			
+		alarm_flags1=0;			
+		alarm_flags2=0;										
 }
 
 static void fota_upgrade_work_fn(struct k_work *work)
@@ -1340,8 +1341,9 @@ static uint8_t data_transmission_work_fn(struct k_work *work)
 	 printk("AT+PWRM2\n");
    }  
  }
+
   collect_data(&sensor);
-  read_sensor_data(sysTimeCurrent.Seconds,sensor.bat_mv,sensor.temSHT*10,sensor.humSHT*10,sys.exit_flag);	
+  read_sensor_data(sysTimeCurrent.Seconds,sensor.bat_mv,sensor.temperature*10,sensor.humidity*10,sensor.pressure*10,sensor.co2);	
   write_address=find_addr(write_address);
   write_address=store_sensor_data(write_address,bsp_sensor_data);  
 
@@ -1405,12 +1407,15 @@ static uint8_t data_transmission_work_fn(struct k_work *work)
 	{
 	modem_entersleep();
 	}
+	bme280_templs=0;
+	bme280_temphs=0;
+	co2_templs=0;	
+	co2_temphs=0;		
 	nb.uplink_flag = no_status;		
 	if(modem_error_num>15)
 	{
       k_work_schedule(&Reset_work,K_NO_WAIT);
 	}
-	alarm_flags=0;	
 	return 0;	
 }
 
@@ -1439,15 +1444,11 @@ uint8_t user_key_transmission(void)
 		LOG_ERR("Failed to power on uart: %d", err);
     }
   }
-  collect_data(&sensor);
- if(sys.exit_flag==1 ||alarm_flags==1)
- {
-  read_sensor_data(sysTimeCurrent.Seconds,sensor.bat_mv,sensor.temSHT*10,sensor.humSHT*10,sys.exit_flag);	
-  write_address=find_addr(write_address);
-  write_address=store_sensor_data(write_address,bsp_sensor_data);   
- }
+ 
+	collect_data(&sensor);
+
    if(getsensorvalue_flag==0)
-  {  
+  { 
    if(sensor.time_stamp!=0 && retransmission_send==1)
   {						 
     end_record_timestamp=sensor.time_stamp;		
@@ -1492,6 +1493,10 @@ uint8_t user_key_transmission(void)
    {
     user_mqtt_event();
    }
+    bme280_templs=0;
+	bme280_temphs=0;
+	co2_templs=0;	
+	co2_temphs=0;  
   }
  	if(sys.retransmission_flag==1 && first_record_timestamp==0 && sensor.time_stamp!=0&&pro_no_confirm==1)
 	{							
@@ -1508,16 +1513,10 @@ uint8_t user_key_transmission(void)
 	{
 	modem_entersleep();
 	}
-	if(sys.exit_flag==1)
-	{
-	 EX_GPIO_Init(sys.inmod);
-	 sys.exit_flag=0;
-	}
-	alarm_flags=0;
 	return 0;
 }
 
-void read_sensor_data(uint32_t timestamp,int bat,float value1,float value2,uint8_t trrig)
+void read_sensor_data(uint32_t timestamp,int bat,float value1,float value2,float value3,uint16_t value4)
 {	
 	bsp_sensor_data[0]=timestamp>>24&0xFF;
 	bsp_sensor_data[1]=timestamp>>16&0xFF;
@@ -1527,16 +1526,18 @@ void read_sensor_data(uint32_t timestamp,int bat,float value1,float value2,uint8
 	bsp_sensor_data[4]=bat>>8&0xFF;
 	bsp_sensor_data[5]=bat&0xFF;
 	
-  bsp_sensor_data[6]=trrig;
-	bsp_sensor_data[7]=((short)value1>>8)&0xff;
-	bsp_sensor_data[8]=((short)value1)&0xff;
+	bsp_sensor_data[6]=((short)value1>>8)&0xff;
+	bsp_sensor_data[7]=((short)value1)&0xff;
 
-	bsp_sensor_data[9]=((short)value2>>8)&0xff;
-	bsp_sensor_data[10]=((short)value2)&0xff;	
+	bsp_sensor_data[8]=((short)value2>>8)&0xff;
+	bsp_sensor_data[9]=((short)value2)&0xff;	
 		
-	bsp_sensor_data[11]=0x00;
-	bsp_sensor_data[12]=0x00;
-	bsp_sensor_data[13]=0x00;
+	bsp_sensor_data[10]=((short)value3>>8)&0xff;
+	bsp_sensor_data[11]=((short)value3)&0xff;
+
+	bsp_sensor_data[12]=value4>>8&0xFF;
+	bsp_sensor_data[13]=value4&0xFF;
+
 	bsp_sensor_data[14]=0x00;
 	bsp_sensor_data[15]=0x00;
 }	
@@ -1551,9 +1552,9 @@ static void Reply_to_retrieval_request(SENSOR* Sensor)
 		uint8_t err=0;
 		uint16_t ba;
 		uint16_t len;
-		float T_sht31,H_sht31;
-		short t1,h1;
-		bool ex;	
+		float T_temp,H_temp,P_temp;
+		short t1,t2,t3;
+		uint16_t co2_temp;	
 		
         err = wake_user_serial();
         if (err) {
@@ -1599,20 +1600,23 @@ static void Reply_to_retrieval_request(SENSOR* Sensor)
 			if(find_status==1)
 			{
 			 ba=buff[4]<<8 | buff[5];	
-			 ex=buff[6]&0x01;
-		     t1=(buff[7]<<8) | buff[8];
+		     t1=(buff[6]<<8) | buff[7];
 		     if(t1<0)
 		     {
-			   T_sht31=(~t1+1)/-10.0;
+			   T_temp=(~t1+1)/-10.0;
 		     }
 		     else
-		      T_sht31=t1/10.0;
+		      T_temp=t1/10.0;
 		
-		     h1=buff[9]<<8 | buff[10];
-		     H_sht31=h1/10.0;		
+		      t2=(buff[8]<<8) | buff[9];
+		      H_temp=t2/10.0;	
+			  t3=(buff[10]<<8) | buff[11];
+		      P_temp=t3/10.0;
+		      co2_temp=(buff[12]<<8) | buff[13];
+
 			 struct tm localtime;
 		     SysTimeLocalTime( timestamp_in_flash, &localtime ); 		
-			 sprintf(Sensor->data+strlen(Sensor->data), "{\"%d\":\"%.2f,%.1f,%.1f,%d-%d-%dT%02d:%02d:%02dZ\"",data_number,ba/1000.0,T_sht31,H_sht31,localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec); 			
+			 sprintf(Sensor->data+strlen(Sensor->data), "{\"%d\":\"%.2f,%.1f,%.1f,%.1f,%d,%d-%d-%dT%02d:%02d:%02dZ\"",data_number,ba/1000.0,T_temp,H_temp,P_temp,co2_temp,localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec); 			
 			 data_number++;		
              Sensor->data_len = strlen(Sensor->data);
 					
@@ -1635,21 +1639,23 @@ static void Reply_to_retrieval_request(SENSOR* Sensor)
 						
 						if(timestamp_in_flash>=timestamp1 && timestamp_in_flash<=timestamp2 )			
 						{											
-			              ba=buff[4]<<8 | buff[5];	
-			              ex=buff[6]&0x01;
-		                  t1=(buff[7]<<8) | buff[8];
-		                  if(t1<0)
-		                 {
-			                T_sht31=(~t1+1)/-10.0;
-		                 }
-		                  else
-		                    T_sht31=t1/10.0;
+			               ba=buff[4]<<8 | buff[5];	
+		                   t1=(buff[6]<<8) | buff[7];
+		                   if(t1<0)
+		                  {
+			                 T_temp=(~t1+1)/-10.0;
+		                  }
+		                   else
+		                     T_temp=t1/10.0;
 		
-		                  h1=buff[9]<<8 | buff[10];
-		                  H_sht31=h1/10.0;		
+		                   t2=(buff[8]<<8) | buff[9];
+		                   H_temp=t2/10.0;	
+						   t3=(buff[10]<<8) | buff[11];
+		                   P_temp=t3/10.0;
+		                   co2_temp=(buff[12]<<8) | buff[13];		
 			              struct tm localtime;
 		                  SysTimeLocalTime( timestamp_in_flash, &localtime ); 		
-			              sprintf(Sensor->data+strlen(Sensor->data), ",\"%d\":\"%.2f,%.1f,%.1f,%d-%d-%dT%02d:%02d:%02dZ\"",data_number,ba/1000.0,T_sht31,H_sht31,localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec); 			
+			              sprintf(Sensor->data+strlen(Sensor->data), ",\"%d\":\"%.2f,%.1f,%.1f,%.1f,%d,%d-%d-%dT%02d:%02d:%02dZ\"",data_number,ba/1000.0,T_temp,H_temp,P_temp,co2_temp,localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec); 			
 			              data_number++;		
                           Sensor->data_len = strlen(Sensor->data);
 						}												
@@ -1785,12 +1791,12 @@ static void work_init(void)
 	k_work_init_delayable(&gps_work, gps_work_fn);	
 	k_work_init_delayable(&gps_off_work, gps_off_work_fn);
 	k_work_init_delayable(&Reset_work, Reset_work_fn);			
-	k_work_init_delayable(&Ext_interrupt_work, Ext_interrupt_work_fn);	
 	k_work_init_delayable(&user_key_work, user_key_work_fn);	
 	k_work_init_delayable(&fota_upgrade_work, fota_upgrade_work_fn);		
 	k_work_init_delayable(&ble_sleep_work, ble_sleep_work_fn);
-	k_work_init_delayable(&Querysignal_work, Querysignal_fn);	
-	k_work_init_delayable(&alarm_work, alarm_work_fn);		
+	k_work_init_delayable(&sleepcal_work, sleepcal_work_fn);	
+	k_work_init_delayable(&alarm_detecite_work, alarm_detecite_work_fn);
+	k_work_init_delayable(&Querysignal_work, Querysignal_fn);			
     k_timer_init(&ReleaseTimer, ReleaseTimeoutEvent, NULL);
     k_timer_init(&RetestnetworkTimer, OnRetestnetwork_TimeoutEvent, NULL);
 }
@@ -1859,7 +1865,7 @@ static void lte_handler(const struct lte_lc_evt *const evt)
 
 void product_information_print(void)
 {
-	printk("DRAGINO S31-FB NB-IoT Temperature & Humidity SensorManual\r\n"
+	printk("Dragino AQS01-F Device\r\n"
 										"Image Version: "AT_VERSION_STRING "\r\n"
 										"NB-IoT Stack : "nbiot_stack	 "\r\n"
 	                  "Protocol in Used: ");
@@ -1956,7 +1962,6 @@ int main(void)
   if(nb.cert_status==0)
   {
     StartCheckBLE();
-    EX_GPIO_Init(sys.inmod);
 	write_address=FLASH_SENSOR_DATA_START_ADDR;
 	write_address=find_addr_first_after_systemreset(write_address);	
 	BSP_sensor_Init();
@@ -1971,7 +1976,6 @@ int main(void)
 		sprintf(record_log+strlen(record_log), "Failed to connect to LTE network, error: %d\r\n", err);	
 		return -1;
 	}
-	
     if(nb.lte_connect!=invalid)
 	{
 		k_work_schedule(&Querysignal_work, K_SECONDS(5));		
@@ -1997,12 +2001,8 @@ int main(void)
     
     if(nb.lte_connect==success&&sleep_status==0)
    {
-		if(sys.atdc!=0)
-		{
-			k_work_schedule(&alarm_work, K_SECONDS(sys.atdc*60));
-		}
-	k_work_cancel_delayable(&Querysignal_work);		
-	NBTASK();
+	 k_work_cancel_delayable(&Querysignal_work);		
+     NBTASK();
 	
 	if(sys.gps_flag==1)
 	{	
@@ -2023,7 +2023,37 @@ int main(void)
 	  write_log_address=find_serial_log_addr(write_log_address);
 	  write_log_address=store_serial_log_data(write_log_address,record_log); 	
     }
+	if(first_init_time==0)
+	{	
+		uint8_t cmpnum=0;
+		uart_setting();
+		uart_IoInit(1);
+		ndir_on();
+		k_sleep(K_MSEC(50));			
+	    swtich_ABC_cal();
+		k_sleep(K_MSEC(50));
+		Init_measurement_mode();
+		k_sleep(K_MSEC(50));
 
+		for(uint8_t uuu=0;uuu<28;uuu++)
+		{
+			if(compen[uuu]==0x00)
+			   cmpnum++;
+		}
+		
+		if((abc_Calibration==1)&&(cmpnum>=26))
+		{
+			calibration_mode(3,0);
+		}
+		ndir_off();
+		uart_IoInit(0);		
+		first_init_time=1;
+	}
+    if(abc_Calibration==1)
+	{		
+		StartCalABCtime();
+	}	
+    alarm_exit();
 	k_work_schedule(&data_transmission_work, K_NO_WAIT);
    }
    

@@ -12,9 +12,9 @@
 #define MQTT_PRO  0x03
 #define TCP_PRO   0x04
 
-#define firmware_title      "S31x-FB"
-#define AT_VERSION_STRING 	"v1.0.1"
-#define product_id 			0x00
+#define firmware_title      "AQS01-F"
+#define AT_VERSION_STRING 	"v1.0.8"
+#define product_id 			0x01
 
 typedef enum
 {
@@ -63,7 +63,6 @@ typedef struct
 	uint8_t*		pwd;		   	 		//System password
 	uint8_t			pwd_flag;		 		//Password correct flag
 	uint8_t			fdr_flag;		 		//FDR flag
-	uint8_t  		exit_flag;		 	//System external interrupt 
 	uint8_t  		mod;				   	//mode
 	uint8_t  		inmod;			   	//Interrupt mode
 	uint32_t 		tdc;				   	//Send cycle
@@ -88,8 +87,7 @@ typedef struct
 	uint8_t			lte_prefer;		
 	uint8_t			mqtt_qos;	
 	uint8_t			udpmode;	
-	uint16_t		sfntime;	
-	uint8_t 		atdc;				  
+	uint16_t		sfntime;		  
 }SYSTEM;
 
 typedef struct
@@ -108,7 +106,7 @@ typedef struct
 	uint8_t  subtopic[129];
 	uint8_t  operator_code[64];	
 	uint8_t  apnusername[21];
-	uint8_t  apnpassword[21];
+	uint8_t  apnpassword[21];	
 }USER;
 
 
@@ -118,6 +116,7 @@ extern USER user;
 extern NB nb;
 
 uint8_t BSP_sensor_Init(void);
+void watch_bme280_co2(uint8_t flag1,uint8_t flag2);
 uint16_t string_touint(void);
 void new_firmware_update(void);
 void rxPayLoadDeal(char* payload);
