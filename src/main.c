@@ -42,6 +42,7 @@ static uint8_t sys_pwd[10]={0};
 SYSTEM sys    = {.pwd=sys_pwd};
 USER user={0};
 uint8_t shut_flag=0;
+uint8_t no_display=0;
 NB nb = {.recieve_flag=0,.imei={0},.imsi={0},.singal=0};
 uint8_t mcu_pwd[8]={0}; 
 uint8_t fota_url[200]={0}; 
@@ -60,12 +61,11 @@ char record_log[512]={0};
 extern uint8_t pro_no_confirm;
 extern uint32_t first_record_timestamp,end_record_timestamp,record_timestamp_value,packet_record_timestamp;
 extern bool retransmission_send;
-extern int8_t SHT31tempMIN,SHT31tempMAX;
-extern uint8_t SHT31humMIN,SHT31humMAX;
+extern uint16_t lddsMIN,lddsMAX;
 __IO uint32_t write_address;
 __IO uint32_t write_log_address;
 extern uint8_t  getsensorvalue_flag;
-extern uint8_t sensor_flags;
+extern uint8_t sensor_flag;
 struct k_work_delayable data_transmission_work;
 struct k_work_delayable pword_timeout_work;
 struct k_work_delayable downlink_timeout_work;
@@ -511,48 +511,48 @@ static int configure_gpio(gpio_pin_t pin, gpio_flags_t flags)
 
 void watch_SHT(SENSOR* Sensor)
 {
-	sht31Data(&Sensor->temSHT,&Sensor->humSHT);  
-	if(((SHT31humMIN!=SHT31humMAX)||(SHT31tempMIN!=SHT31tempMAX))&&(sensor_flags==1))
+	if(((lddsMIN!=lddsMAX))&&(sensor_flag==1))
 	{
-		if((SHT31humMIN!=0)&&(SHT31humMAX!=0))
+		gpio_pin_set(gpio_dev, CONFIG_Power_5v_Pin, 0);//Enable 5v power supply	
+		k_sleep(K_MSEC(2000));
+		if(sys.power_time!=0)
 		{
-			if(sensor.humSHT<=SHT31humMIN)
+			for(int i=0;i<=(int)(sys.power_time/100);i++)
+			{
+				k_sleep(K_MSEC(100));
+		if((i%99==0)&&(i!=0))
+				{
+				nrfx_wdt_channel_feed(&wdt, wdt_channel_id);
+				}
+			}
+		}		
+		uart_IoInit(1);
+		LMDS_Init();	
+		LMDS_getData();	
+		LMDS_DeInit();	 
+		no_display=1;
+		Sensor->distance = LMDS_Data_processing();		
+		no_display=0;
+		gpio_pin_set(gpio_dev, CONFIG_Power_5v_Pin, 1);//Disable 5v power supply			
+		if((lddsMIN!=0)&&(lddsMAX!=0))
+		{
+			if(sensor.distance<=lddsMIN)
 			{
 				alarm_flags=1;	
 			}
-			else if(sensor.humSHT>=SHT31humMAX)
+			else if(sensor.distance>=lddsMAX)
 			{
 				alarm_flags=1;	
 			}
 		}
-		else if((SHT31humMIN!=0)&&(SHT31humMAX==0)&&(sensor.humSHT<=SHT31humMIN))
+		else if((lddsMIN!=0)&&(lddsMAX==0)&&(sensor.distance<=lddsMIN))
 		{
 			  alarm_flags=1;
 		}
-		else if((SHT31humMAX!=0)&&(SHT31humMIN==0)&&(sensor.humSHT>=SHT31humMAX))
+		else if((lddsMAX!=0)&&(lddsMIN==0)&&(sensor.distance>=lddsMAX))
 		{
 			  alarm_flags=1;
 		}	
-
-		if((SHT31tempMIN!=0)&&(SHT31tempMAX!=0))
-		{
-			if(sensor.temSHT <=SHT31tempMIN)
-			{
-				alarm_flags=1;	
-			}
-			else if(sensor.temSHT >=SHT31tempMAX)
-			{
-				alarm_flags=1;	
-			}
-		}
-		else if((SHT31tempMIN!=0)&&(SHT31tempMAX==0)&&(sensor.temSHT <=SHT31tempMIN))
-		{
-			  alarm_flags=1;
-		}
-		else if((SHT31tempMAX!=0)&&(SHT31tempMIN==0)&&(sensor.temSHT >=SHT31tempMAX))
-		{
-			  alarm_flags=1;
-		}			
 	}
 	
 	if(alarm_flags==1 && nb.uplink_flag == no_status)
@@ -603,7 +603,7 @@ int slm_indicate(void)
 		return 0;
 	} */
 	LOG_DBG("Start indicating");
-	if(sensor_flags==1)
+	if(sensor_flag==1)
 	{
 	 err = gpio_pin_set(gpio_dev, LED_BLUE_PIN, 1);
 	}else{
@@ -621,7 +621,7 @@ int slm_indicate(void)
 static void indicate_stop(void)
 {
 #if (INDICATE_PIN_IS_ENABLED)
-  if(sensor_flags==1)
+  if(sensor_flag==1)
   {
 	  if (gpio_pin_set(gpio_dev, LED_BLUE_PIN, 0) != 0) {
 		  LOG_WRN("GPIO_0 set error");
@@ -1341,7 +1341,7 @@ static uint8_t data_transmission_work_fn(struct k_work *work)
    }  
  }
   collect_data(&sensor);
-  read_sensor_data(sysTimeCurrent.Seconds,sensor.bat_mv,sensor.temSHT*10,sensor.humSHT*10,sys.exit_flag);	
+  read_sensor_data(sysTimeCurrent.Seconds,sensor.bat_mv,sensor.distance,0,alarm_flags);	
   write_address=find_addr(write_address);
   write_address=store_sensor_data(write_address,bsp_sensor_data);  
 
@@ -1442,7 +1442,7 @@ uint8_t user_key_transmission(void)
   collect_data(&sensor);
  if(sys.exit_flag==1 ||alarm_flags==1)
  {
-  read_sensor_data(sysTimeCurrent.Seconds,sensor.bat_mv,sensor.temSHT*10,sensor.humSHT*10,sys.exit_flag);	
+  read_sensor_data(sysTimeCurrent.Seconds,sensor.bat_mv,sensor.distance,0,alarm_flags);	
   write_address=find_addr(write_address);
   write_address=store_sensor_data(write_address,bsp_sensor_data);   
  }
@@ -1551,8 +1551,7 @@ static void Reply_to_retrieval_request(SENSOR* Sensor)
 		uint8_t err=0;
 		uint16_t ba;
 		uint16_t len;
-		float T_sht31,H_sht31;
-		short t1,h1;
+		uint16_t dist;
 		bool ex;	
 		
         err = wake_user_serial();
@@ -1600,19 +1599,10 @@ static void Reply_to_retrieval_request(SENSOR* Sensor)
 			{
 			 ba=buff[4]<<8 | buff[5];	
 			 ex=buff[6]&0x01;
-		     t1=(buff[7]<<8) | buff[8];
-		     if(t1<0)
-		     {
-			   T_sht31=(~t1+1)/-10.0;
-		     }
-		     else
-		      T_sht31=t1/10.0;
-		
-		     h1=buff[9]<<8 | buff[10];
-		     H_sht31=h1/10.0;		
+		     dist=(buff[7]<<8) | buff[8];	
 			 struct tm localtime;
 		     SysTimeLocalTime( timestamp_in_flash, &localtime ); 		
-			 sprintf(Sensor->data+strlen(Sensor->data), "{\"%d\":\"%.2f,%.1f,%.1f,%d-%d-%dT%02d:%02d:%02dZ\"",data_number,ba/1000.0,T_sht31,H_sht31,localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec); 			
+			 sprintf(Sensor->data+strlen(Sensor->data), "{\"%d\":\"%.2f,%d,%d-%d-%dT%02d:%02d:%02dZ\"",data_number,ba/1000.0,dist,localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec); 			
 			 data_number++;		
              Sensor->data_len = strlen(Sensor->data);
 					
@@ -1637,19 +1627,10 @@ static void Reply_to_retrieval_request(SENSOR* Sensor)
 						{											
 			              ba=buff[4]<<8 | buff[5];	
 			              ex=buff[6]&0x01;
-		                  t1=(buff[7]<<8) | buff[8];
-		                  if(t1<0)
-		                 {
-			                T_sht31=(~t1+1)/-10.0;
-		                 }
-		                  else
-		                    T_sht31=t1/10.0;
-		
-		                  h1=buff[9]<<8 | buff[10];
-		                  H_sht31=h1/10.0;		
+		                  dist=(buff[7]<<8) | buff[8];	
 			              struct tm localtime;
 		                  SysTimeLocalTime( timestamp_in_flash, &localtime ); 		
-			              sprintf(Sensor->data+strlen(Sensor->data), ",\"%d\":\"%.2f,%.1f,%.1f,%d-%d-%dT%02d:%02d:%02dZ\"",data_number,ba/1000.0,T_sht31,H_sht31,localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec); 			
+			              sprintf(Sensor->data+strlen(Sensor->data), ",\"%d\":\"%.2f,%d,%d-%d-%dT%02d:%02d:%02dZ\"",data_number,ba/1000.0,dist,localtime.tm_year+1900,localtime.tm_mon,localtime.tm_mday,localtime.tm_hour,localtime.tm_min,localtime.tm_sec); 			
 			              data_number++;		
                           Sensor->data_len = strlen(Sensor->data);
 						}												
@@ -1859,7 +1840,7 @@ static void lte_handler(const struct lte_lc_evt *const evt)
 
 void product_information_print(void)
 {
-	printk("DRAGINO S31-FB NB-IoT Temperature & Humidity SensorManual\r\n"
+	printk("DRAGINO MR03/12/25-FB NB-IoT Distance Sensor\r\n"
 										"Image Version: "AT_VERSION_STRING "\r\n"
 										"NB-IoT Stack : "nbiot_stack	 "\r\n"
 	                  "Protocol in Used: ");

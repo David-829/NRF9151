@@ -40,8 +40,7 @@
 #define GTIME       "+GTIME"
 #define QGPS        "+QGPS"
 #define QGTDC       "+QGTDC"
-#define SHTEMP     "+SHTEMP"
-#define SHHUM      "+SHHUM"
+#define ALARM     "+ALARM"
 #define ATDC       "+ATDC"
 #define IOTMOD    "+IOTMOD"
 #define PDTA       "+PDTA"
@@ -130,10 +129,8 @@ ATEerror_t at_gps_set(const char *param);
 ATEerror_t at_gps_get(const char *param);
 ATEerror_t at_gtdc_set(const char *param);
 ATEerror_t at_gtdc_get(const char *param);
-ATEerror_t at_sht3xtempalarm_set(const char *param);
-ATEerror_t at_sht3xtempalarm_get(const char *param);
-ATEerror_t at_sht3xhumalarm_set(const char *param);
-ATEerror_t at_sht3xhumalarm_get(const char *param);
+ATEerror_t at_alarm_set(const char *param);
+ATEerror_t at_alarm_get(const char *param);
 ATEerror_t at_atdc_set(const char *param);
 ATEerror_t at_atdc_get(const char *param);
 ATEerror_t at_iotmod_set(const char *param);
@@ -408,25 +405,14 @@ static const struct ATCommand_s ATCommand[] =
     .set = at_rxdl_set,
     .run = at_return_error,
   },
-	{
-	  .string = AT SHTEMP,
-    .size_string = sizeof(AT SHTEMP) - 1,
+    {
+    .string = AT ALARM,
+    .size_string = sizeof(AT ALARM) - 1,
 #ifndef NO_HELP
-    .help_string = AT SHTEMP ":Get or Set alarm of shtemp\r\n",
+    .help_string = "AT"AT ALARM ":Get or Set alarm of Distance\r\n",
 #endif
-    .get = at_sht3xtempalarm_get,
-    .set = at_sht3xtempalarm_set,
-    .run = at_return_error,
-	},
-
-		{
-	  .string = AT SHHUM,
-    .size_string = sizeof(AT SHHUM) - 1,
-#ifndef NO_HELP
-    .help_string = AT SHHUM ":Get or Set alarm of shthum\r\n",
-#endif
-    .get = at_sht3xhumalarm_get,
-    .set = at_sht3xhumalarm_set,
+    .get = at_alarm_get,
+    .set = at_alarm_set,
     .run = at_return_error,
 	},
    			/** AT+ATDC **/	

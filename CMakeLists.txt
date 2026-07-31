@@ -26,7 +26,7 @@ target_sources(app PRIVATE src/at/tiny_sscanf.c)
 target_sources(app PRIVATE src/nbInit/nbInit.c)
 target_sources(app PRIVATE src/flash/flash_eraseprogram.c)
 target_sources(app PRIVATE src/main.c)
-target_sources(app PRIVATE src/sht31/sht31.c)
+target_sources(app PRIVATE src/mr03/mr03.c)
 target_sources(app PRIVATE src/payload.c)
 target_sources(app PRIVATE src/timer.c)
 # NORDIC SDK APP END

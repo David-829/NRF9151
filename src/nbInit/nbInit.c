@@ -4,9 +4,9 @@
 #include "slm_at_host.h"
 #include <zephyr/net/mqtt.h>
 #include <zephyr/net/socket.h>
-#include <zephyr/drivers/i2c.h>
-#include "sht31/sht31.h"
+#include "mr03/mr03.h"
 #include "payload.h"
+#include <zephyr/drivers/gpio.h>
 #include <hal/nrf_gpio.h>
 
 uint8_t current_firmware_ver=0;
@@ -15,9 +15,8 @@ extern uint8_t firmware_ver_read_in_flash;
 extern uint8_t mcu_pwd[8]; 
 extern uint8_t fota_url[200]; 
 extern char record_log[512];
-extern int8_t SHT31tempMIN,SHT31tempMAX;
-extern uint8_t SHT31humMIN,SHT31humMAX;
-uint8_t sensor_flags=0;
+extern uint16_t lddsMIN,lddsMAX;
+uint8_t sensor_flag=0;
 uint8_t at_downlink_flag=0;
 uint8_t downlink_check_event=0;
 uint8_t received_dwonlink_flags=0;
@@ -59,22 +58,32 @@ extern struct k_timer Ondebug_timer;
 uint32_t first_record_timestamp,end_record_timestamp,record_timestamp_value,packet_record_timestamp=0;
 bool retransmission_send=0;
 K_SEM_DEFINE(mqtt_connect_sem, 0, 1);
+static const struct device *gpio_dev = DEVICE_DT_GET(DT_NODELABEL(gpio0));
 
 uint8_t BSP_sensor_Init(void)
 {
-
-	if(sht3x_Detect() == 1)
+	uart_setting();
+	gpio_pin_set(gpio_dev, CONFIG_Power_5v_Pin, 0);//Enable 5v power supply	
+	k_sleep(K_MSEC(1000));
+	LMDS_Init();	
+	if(LMDS_Connection_Test() == 1)
 	{
-		sensor_flags=1;
-		printk("Detected SHT3x sensor\r\n");
-		for(uint8_t i=0;i<8;i++)
-		{
-			nrf_gpio_pin_toggle(LED_GREEN_PIN);
-			k_sleep(K_MSEC(100));
-		}
-		return 1;
+		sensor_flag = true;
+		rsp_send("Detected distance sensor\r\n");
+			for(uint8_t i = 0;i<8;i++)
+			{
+				nrf_gpio_pin_toggle(LED_GREEN_PIN);
+				k_sleep(K_MSEC(100));
+			}
 	}
-	printk("No sensor detected\r\n");
+	else
+	{
+		  sensor_flag = false;
+	    rsp_send("NO FOUND LMDS\r\n");
+	
+	}
+	gpio_pin_set(gpio_dev, CONFIG_Power_5v_Pin, 1);//Disable 5v power supply	
+  	LMDS_DeInit();	
 	return 0;
 }
 
@@ -753,19 +762,14 @@ void rxPayLoadDeal(char* payload)
 		case 0x08:
 			if(dataCom_len == 5)
 			{
-			 int8_t shtempMin_temp,shtempMAX_temp;
-			 uint8_t shthumMin_temp,shthumMAX_temp;
-			 shtempMin_temp=dataCom[1];	
-			 shtempMAX_temp=dataCom[2];	
-			 shthumMin_temp=dataCom[3];	
-			 shthumMAX_temp=dataCom[4];	
+			 uint16_t shthumMin_temp,shthumMAX_temp;
+			 shthumMin_temp=(dataCom[1]<<8 | dataCom[2] );
+			 shthumMAX_temp=(dataCom[3]<<8 | dataCom[4] );
 				
-			  SHT31tempMIN=shtempMin_temp;
-        SHT31tempMAX=shtempMAX_temp;
-				SHT31humMIN=shthumMin_temp;
-		    SHT31humMAX=shthumMAX_temp;	
-			}	
-			break;	
+			  lddsMIN=shthumMin_temp;
+			  lddsMAX=shthumMAX_temp;
+			}
+			break;			
 		case 0x09:
 			if(dataCom_len == 3)
 			{

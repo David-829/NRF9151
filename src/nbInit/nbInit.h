@@ -12,9 +12,9 @@
 #define MQTT_PRO  0x03
 #define TCP_PRO   0x04
 
-#define firmware_title      "S31x-FB"
-#define AT_VERSION_STRING 	"v1.0.1"
-#define product_id 			0x00
+#define firmware_title      "MR03/12/25-FB"
+#define AT_VERSION_STRING 	"v1.0.0"
+#define product_id 			0x03
 
 typedef enum
 {

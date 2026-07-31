@@ -15,8 +15,7 @@ extern uint8_t fota_url[200];
 uint8_t firmware_ver_read_in_flash=0;
 uint8_t product_id_read_in_flash=0;
 uint8_t write_pword_in_flash_status=0;
-int8_t SHT31tempMIN,SHT31tempMAX;
-uint8_t SHT31humMIN,SHT31humMAX;
+uint16_t lddsMIN,lddsMAX=0;
 static uint8_t  keep = 0;
 extern uint8_t  sleep_status;
 extern __IO bool ble_sleep_flags;
@@ -655,57 +654,10 @@ ATEerror_t at_tlsmod_set(const char *param)
 	
   return AT_OK;
 }
-
-/************** 			AT+SHT31ALARM		 **************/
-ATEerror_t at_sht3xtempalarm_get(const char *param)
+/************** 			AT+ALARM		 **************/
+ATEerror_t at_alarm_set(const char *param)
 {
-	if(keep)
-		rsp_send(AT SHTEMP"=");
-	rsp_send("%d,%d\r\n",SHT31tempMIN,SHT31tempMAX);	
-
-  return AT_OK;
-}
-
-ATEerror_t at_sht3xtempalarm_set(const char *param)
-{
-	int8_t shtempMin_temp,shtempMAX_temp;
-	char *param_temp;
-	param_temp=param;
-   	param_temp[strlen(param)]='\0';
-	if((tiny_sscanf(param_temp, "%d,%d", &shtempMin_temp,&shtempMAX_temp) != 2))
-	{
-		return AT_PARAM_ERROR;
-	}
-
-	if(strchr(param,',')==NULL)
-	{
-		return AT_PARAM_ERROR;
-	}	
-
-	if((shtempMin_temp<-40)||(shtempMin_temp>125)||(shtempMAX_temp<-40)||(shtempMAX_temp>125))
-	{
-		return AT_PARAM_ERROR;	
-	}
-	else{
-		SHT31tempMIN=shtempMin_temp;
-		SHT31tempMAX=shtempMAX_temp;	
-	}	
-	
-  return AT_OK;
-}
-
-ATEerror_t at_sht3xhumalarm_get(const char *param)
-{
-	if(keep)
-		rsp_send(AT SHHUM"=");
-	rsp_send("%d,%d\r\n",SHT31humMIN,SHT31humMAX);	
-
-  return AT_OK;
-}
-
-ATEerror_t at_sht3xhumalarm_set(const char *param)
-{
-	uint8_t shthumMin_temp,shthumMAX_temp;
+	uint16_t shthumMin_temp,shthumMAX_temp;
 	char *param_temp;
 	param_temp=param;
    	param_temp[strlen(param)]='\0';
@@ -713,24 +665,34 @@ ATEerror_t at_sht3xhumalarm_set(const char *param)
 	{
 		return AT_PARAM_ERROR;
 	}
-
+ 
 	if(strchr(param,',')==NULL)
 	{
 		return AT_PARAM_ERROR;
 	}	
 
-	if((shthumMin_temp>100)||(shthumMAX_temp>100)||(shthumMAX_temp<0)||(shthumMin_temp<0))
+	if((shthumMin_temp>25000)||(shthumMAX_temp>25000)||(shthumMAX_temp<0)||(shthumMin_temp<0))
 	{
-		return AT_PARAM_ERROR;	
+		rsp_send("ALARM must be 0 to 25000\r\n");
+		return AT_PARAM_ERROR;    
 	}
-	else{
-		SHT31humMIN=shthumMin_temp;
-		SHT31humMAX=shthumMAX_temp;		
-	}	
+	else
+	{
+		lddsMIN=shthumMin_temp;
+		lddsMAX=shthumMAX_temp;		
+	}
 	
-  return AT_OK;
+	return AT_OK;		
 }
 
+ATEerror_t at_alarm_get(const char *param)
+{
+	if(keep)
+		rsp_send(AT ALARM"=");
+	rsp_send("%d,%d\r\n",lddsMIN,lddsMAX);
+	
+	return AT_OK;	
+}
 /************** 			AT+ATDC		**************/
 ATEerror_t at_atdc_get(const char *param)
 {
@@ -1337,10 +1299,10 @@ void Flash_Store_Config(void)
 	store_config_in_flash[37]=sys.sfntime& 0xFF;
 	store_config_in_flash[38]=sys.lte_prefer;
  	store_config_in_flash[39]=nb.cert_status;
- 	store_config_in_flash[40]=SHT31tempMIN& 0xFF;
-	store_config_in_flash[41]=SHT31tempMAX& 0xFF;
-	store_config_in_flash[42]=SHT31humMIN& 0xFF;
-	store_config_in_flash[43]=SHT31humMAX& 0xFF;
+ 	store_config_in_flash[40]=lddsMIN>>8 & 0xFF;
+	store_config_in_flash[41]=lddsMIN& 0xFF;
+	store_config_in_flash[42]=lddsMAX>>8 & 0xFF;
+	store_config_in_flash[43]=lddsMAX& 0xFF;
  	store_config_in_flash[44]=sys.atdc;
 
 	for(uint8_t i=0;i<strlen((char*)user.deui);i++)
@@ -1422,10 +1384,8 @@ void Flash_Read_Config(void)
     sys.sfntime=read_config_in_flash[36]<<8 | read_config_in_flash[37];	
 	sys.lte_prefer=read_config_in_flash[38];
     nb.cert_status=read_config_in_flash[39];
-    SHT31tempMIN=read_config_in_flash[40];
-    SHT31tempMAX=read_config_in_flash[41];
-	SHT31humMIN=read_config_in_flash[42];
-	SHT31humMAX=read_config_in_flash[43];
+    lddsMIN=read_config_in_flash[40]<<8 | read_config_in_flash[41];	
+	lddsMAX=read_config_in_flash[42]<<8 | read_config_in_flash[43];	
 	sys.atdc=read_config_in_flash[44];
 
 	for(uint8_t i=0;i<15;i++)

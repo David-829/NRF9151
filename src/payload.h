@@ -27,8 +27,7 @@ typedef struct
 	uint8_t  	exit_level;
 	uint32_t 	count;
 	uint32_t 	time_stamp;
-	float 		humSHT;
-	float 		temSHT;
+	int         distance;	
 	int 	    bat_mv;
 	char*  		data;	
 	uint16_t  data_len;	
